@@ -42,3 +42,16 @@ async def get_public_jobs_endpoint(
     db_session: AsyncSession = Depends(get_db_session)
 ):
     return await JobController.get_active_jobs(db_session=db_session, limit=limit, offset=offset)
+
+
+@router.get(
+    "/public/{job_id}",
+    response_model=JobResponse,
+    status_code=status.HTTP_200_OK,
+    tags=["Jobs (Public)"],
+)
+async def get_public_job_endpoint(
+    job_id: int,
+    db_session: AsyncSession = Depends(get_db_session),
+):
+    return await JobController.get_public_job(job_id, db_session)

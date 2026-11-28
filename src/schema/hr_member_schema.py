@@ -40,7 +40,9 @@ class MemberUpdateRequest(BaseModel):
 
 class MemberOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-
+    id: int
+    status: HRAccountStatus
+    created_at: datetime
     full_name: str
     email: str
     role: HRRole

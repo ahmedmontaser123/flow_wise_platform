@@ -3,8 +3,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload  
 from datetime import datetime, timezone
 
-from models.db.flow_wise.schema import Job, JobRequirement
+from models.db.flow_wise.schema import Job, JobRequirement, HRUser
 from schema import JobCreateRequest, JobUpdateRequest
+from services.job_requirement_service import JobRequirementService, DEFAULT_SCHEMA
+from models.enums import JobStatus
+from fastapi import HTTPException, status
 
 class JobRepository:
 
@@ -23,12 +26,11 @@ class JobRepository:
         try:
             self.session.add(db_job)
             await self.session.flush() 
-            db_requirement = JobRequirement(
-                job_id=db_job.id,
-                schema_definition=job_data.schema_definition,
-                weight=job_data.weight
+            db_requirement = await JobRequirementService(self.session).create_initial(
+                db_job,
+                job_data.schema_definition,
+                job_data.weight,
             )
-            self.session.add(db_requirement)
 
             await self.session.commit()
             await self.session.refresh(db_job)
@@ -46,10 +48,15 @@ class JobRepository:
         query = select(Job).options(selectinload(Job.requirements)).where(Job.id == job_id)
         result = await self.session.execute(query)
         job = result.scalar_one_or_none()
-        
+
+        if job and len(job.requirements) > 1:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Job {job.id} has multiple JobRequirement records")
         if job and job.requirements:
             setattr(job, "schema_definition", job.requirements[0].schema_definition)
             setattr(job, "weight", job.requirements[0].weight)
+        elif job:
+            setattr(job, "schema_definition", DEFAULT_SCHEMA.model_dump(mode="json"))
+            setattr(job, "weight", 1.0)
             
         return job
 
@@ -74,11 +81,16 @@ class JobRepository:
 
         result = await self.session.execute(query)
         jobs = list(result.scalars().all())
-        
+
         for job in jobs:
+            if len(job.requirements) > 1:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Job {job.id} has multiple JobRequirement records")
             if job.requirements:
                 setattr(job, "schema_definition", job.requirements[0].schema_definition)
                 setattr(job, "weight", job.requirements[0].weight)
+            else:
+                setattr(job, "schema_definition", DEFAULT_SCHEMA.model_dump(mode="json"))
+                setattr(job, "weight", 1.0)
                 
         return jobs
 
@@ -95,8 +107,11 @@ class JobRepository:
 
         query = (
             select(Job)
-            .options(selectinload(Job.requirements)) 
-            .where(Job.status == "published")
+            .options(
+                selectinload(Job.requirements),
+                selectinload(Job.hr_user).selectinload(HRUser.company),
+            )
+            .where(Job.status == JobStatus.PUBLISHED)
             .order_by(Job.id)
             .limit(limit)
             .offset(offset)
@@ -106,11 +121,42 @@ class JobRepository:
         jobs = list(result.scalars().all())
         
         for job in jobs:
+            if len(job.requirements) > 1:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Job {job.id} has multiple JobRequirement records")
             if job.requirements:
                 setattr(job, "schema_definition", job.requirements[0].schema_definition)
                 setattr(job, "weight", job.requirements[0].weight)
+            else:
+                setattr(job, "schema_definition", DEFAULT_SCHEMA.model_dump(mode="json"))
+                setattr(job, "weight", 1.0)
+            company = getattr(getattr(job, "hr_user", None), "company", None)
+            setattr(job, "company_name", company.company_name if company else None)
                 
         return jobs
+
+    async def get_public_job(self, job_id: int) -> Job | None:
+        query = (
+            select(Job)
+            .options(
+                selectinload(Job.requirements),
+                selectinload(Job.hr_user).selectinload(HRUser.company)
+            )
+            .where(Job.id == job_id, Job.status == JobStatus.PUBLISHED)
+        )
+        result = await self.session.execute(query)
+        job = result.scalar_one_or_none()
+        if job and len(job.requirements) > 1:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Job {job.id} has multiple JobRequirement records")
+        if job and job.requirements:
+            setattr(job, "schema_definition", job.requirements[0].schema_definition)
+            setattr(job, "weight", job.requirements[0].weight)
+        elif job:
+            setattr(job, "schema_definition", DEFAULT_SCHEMA.model_dump(mode="json"))
+            setattr(job, "weight", 1.0)
+        if job:
+            company = getattr(getattr(job, "hr_user", None), "company", None)
+            setattr(job, "company_name", company.company_name if company else None)
+        return job
 
     async def update_job(
         self,
@@ -118,6 +164,8 @@ class JobRepository:
         job_data: JobUpdateRequest,
     ) -> Job:
         updates = job_data.model_dump(exclude_unset=True)
+        updates.pop("schema_definition", None)
+        updates.pop("weight", None)
 
         for key, value in updates.items():
             setattr(job, key, value)
@@ -125,6 +173,13 @@ class JobRepository:
         job.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
         try:
+            fields_set = job_data.model_fields_set
+            if "schema_definition" in fields_set or "weight" in fields_set:
+                await JobRequirementService(self.session).update_state(
+                    job,
+                    schema_definition=job_data.schema_definition if "schema_definition" in fields_set else None,
+                    weight=job_data.weight if "weight" in fields_set else None,
+                )
             await self.session.commit()
             await self.session.refresh(job)
             return job
@@ -153,10 +208,14 @@ class JobRepository:
         )
         result = await self.session.execute(query)
         job = result.scalar_one_or_none()
-        
-        
+        if job and len(job.requirements) > 1:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Job {job.id} has multiple JobRequirement records")
+
         if job and job.requirements:
             setattr(job, "schema_definition", job.requirements[0].schema_definition)
             setattr(job, "weight", job.requirements[0].weight)
-            
+        elif job:
+            setattr(job, "schema_definition", DEFAULT_SCHEMA.model_dump(mode="json"))
+            setattr(job, "weight", 1.0)
+
         return job    

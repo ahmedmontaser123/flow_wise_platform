@@ -4,6 +4,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from models.enums import ApplicationStatus, ParsingStatus
+from schema.candidate_schema import CandidateSnapshot
 
 
 class CandidateBrief(BaseModel):
@@ -35,6 +36,14 @@ class ApplicantDetailOut(ApplicantSummaryOut):
     cv_parsing_status: ParsingStatus | None = None
     cv_parsed_data: Any | None = None
     allowed_next_statuses: list[ApplicationStatus]
+    snapshot_status: str
+    candidate_snapshot: CandidateSnapshot | None = None
+    ats_score: float | None = None
+    submitted_full_name: str | None = None
+    submitted_email: str | None = None
+    submitted_phone: str | None = None
+    submitted_education: str | None = None
+    submitted_portfolio: str | None = None
 
 
 class ApplicationStatusUpdateRequest(BaseModel):

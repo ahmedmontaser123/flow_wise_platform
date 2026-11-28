@@ -50,6 +50,19 @@ class JobController:
                 detail=f"An error occurred while fetching jobs: {str(e)}"
             )
 
+    @staticmethod
+    async def get_public_job(
+        job_id: int,
+        db_session,
+    ) -> JobResponse:
+        job = await JobRepository(db_session).get_public_job(job_id)
+        if not job:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Published job not found.",
+            )
+        return JobResponse.model_validate(job)
+
     # === الدالة التي كانت مفقودة (للمسار العام) ===
     @staticmethod
     async def get_active_jobs(

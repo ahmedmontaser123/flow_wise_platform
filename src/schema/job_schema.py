@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any  
+from typing import Any , Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -65,6 +65,7 @@ class JobResponse(BaseModel):
     created_by: int
     schema_definition: dict[str, Any]
     weight: float 
+    company_name: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 

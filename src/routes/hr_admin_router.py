@@ -86,7 +86,7 @@ async def update_member(
     return await HRAdminController(session).update_member(current, member_id, data)
 
 
-@hr_admin_router.post("/members/{member_id}/approve", response_model=MemberOut)
+@hr_admin_router.post("/members/{member_id}/active", response_model=MemberOut)
 async def active_member(member_id: int, current: CurrentAdmin, session: AsyncSession = Depends(get_db_session)):
     return await HRAdminController(session).active_member(current, member_id)
 

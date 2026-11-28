@@ -45,3 +45,7 @@ htmlcov/
 *.swo
 .DS_Store
 Thumbs.db
+
+docs/
+src/tests
+src/uploads

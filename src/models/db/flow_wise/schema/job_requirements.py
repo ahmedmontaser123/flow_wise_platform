@@ -6,7 +6,7 @@
     ForeignKey,
     Integer,
     Text,
-    DateTime
+    DateTime,
 )
 from datetime import datetime , timezone
 from sqlalchemy.orm import relationship

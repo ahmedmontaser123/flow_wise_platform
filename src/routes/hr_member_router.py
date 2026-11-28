@@ -116,6 +116,16 @@ async def update_posting(
     return await HRMemberController(session).update_posting(current, job_id, data)
 
 
+@hr_member_router.delete("/postings/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_posting(
+    job_id: int,
+    current: CurrentMember,
+    session: AsyncSession = Depends(get_db_session),
+):
+    await HRMemberController(session).delete_posting(current, job_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @hr_member_router.post("/postings/{job_id}/open", response_model=PostingOut, summary="Publish a posting")
 async def open_posting(job_id: int, current: CurrentMember, session: AsyncSession = Depends(get_db_session)):
     return await HRMemberController(session).open_posting(current, job_id)

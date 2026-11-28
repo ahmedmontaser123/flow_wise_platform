@@ -5,8 +5,12 @@ from sqlalchemy import (
     Enum as SQLEnum,
     ForeignKey,
     Integer,
+    Float,
+    JSON,
+    String,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
 from models.enums import ApplicationStatus
@@ -29,7 +33,15 @@ class Application(Base):
     cv_file_id = Column(Integer,ForeignKey("cv_files.id",ondelete="RESTRICT",onupdate="CASCADE",),nullable=False,index=True)
     job_id = Column(Integer,ForeignKey("jobs.id",ondelete="CASCADE",onupdate="CASCADE",),nullable=False,index=True)
     status = Column(SQLEnum(ApplicationStatus,name="application_status"),nullable=False,default=ApplicationStatus.NOT_RECEIVED)
-
+    ats_score = Column(Float, nullable=True)
+    score_breakdown = Column(JSON, nullable=True)
+    candidate_snapshot = Column(JSONB, nullable=True)
+    # Retained temporarily for legacy data; candidate_snapshot is authoritative.
+    full_name_snapshot = Column(String(150), nullable=True)
+    email_snapshot = Column(String(255), nullable=True)
+    phone_snapshot = Column(String(20), nullable=True)
+    education_snapshot = Column(String(255), nullable=True)
+    portfolio_snapshot = Column(String(500), nullable=True)
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,

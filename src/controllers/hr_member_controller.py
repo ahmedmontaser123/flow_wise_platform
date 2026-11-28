@@ -1,6 +1,9 @@
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+import logging
 
+from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 from models.db.flow_wise.schema import HRUser, Job
 from models.db.flow_wise.schema.job_title import JobTitle
 from models.enums import ApplicationStatus, JobStatus
@@ -11,10 +14,14 @@ from repositories.job_title_repository import JobTitleRepository
 from repositories.posting_repository import PostingRepository
 from helpers.hr_utils import utcnow, utcnow_naive
 from schema.applicant_review_schema import ApplicantDetailOut, ApplicantSummaryOut, ApplicationStatusUpdateRequest
+from schema.candidate_schema import CandidateSnapshot
 from schema.job_title_schema import JobTitleCreateRequest, JobTitleOut, JobTitleUpdateRequest
 from schema.hr_common_schema import Page
 from schema.posting_schema import PostingCreateRequest, PostingOut, PostingUpdateRequest
 from schema.applicant_review_schema import CandidateBrief
+from services.job_requirement_service import JobRequirementService, DEFAULT_SCHEMA
+
+logger = logging.getLogger(__name__)
 
 # Hiring pipeline, in order. An applicant can move forward (skipping steps is
 # allowed) or be rejected at any step. HIRED and REJECTED are final.
@@ -38,8 +45,21 @@ def allowed_next_statuses(current: ApplicationStatus) -> list[ApplicationStatus]
 
 
 def _posting_out(job: Job, applicants_count: int) -> PostingOut:
+    requirements = getattr(job, "requirements", None) or []
+    if len(requirements) > 1:
+        raise conflict(f"Job {job.id} has multiple JobRequirement records")
+    if requirements:
+        schema_definition = requirements[0].schema_definition or DEFAULT_SCHEMA.model_dump(mode="json")
+        weight = requirements[0].weight
+    else:
+        schema_definition = DEFAULT_SCHEMA.model_dump(mode="json")
+        weight = 1.0
     return PostingOut.model_validate(job).model_copy(
-        update={"applicants_count": applicants_count}
+        update={
+            "applicants_count": applicants_count,
+            "schema_definition": schema_definition,
+            "weight": weight,
+        }
     )
 
 
@@ -108,6 +128,11 @@ class HRReviewReader:
         if app is None:
             raise not_found("Applicant")
         parsed = app.cv_file.parsed
+        snapshot = (
+            CandidateSnapshot.model_validate(app.candidate_snapshot)
+            if app.candidate_snapshot is not None
+            else None
+        )
         return ApplicantDetailOut(
             application_id=app.id,
             job_id=app.job_id,
@@ -121,6 +146,14 @@ class HRReviewReader:
             cv_parsed_data=parsed.parsed_data if parsed else None,
             candidate=CandidateBrief.model_validate(app.cv_file.candidate),
             allowed_next_statuses=allowed_next_statuses(app.status),
+            snapshot_status="available" if snapshot is not None else "legacy_missing",
+            candidate_snapshot=snapshot,
+            ats_score=app.ats_score,
+            submitted_full_name=snapshot.full_name if snapshot else app.full_name_snapshot,
+            submitted_email=snapshot.email if snapshot else app.email_snapshot,
+            submitted_phone=snapshot.phone if snapshot else app.phone_snapshot,
+            submitted_education=app.education_snapshot,
+            submitted_portfolio=app.portfolio_snapshot,
         )
 
 
@@ -203,6 +236,7 @@ class HRMemberController(HRReviewReader):
 
     # ---------------- postings ----------------
     async def create_posting(self, user: HRUser, data: PostingCreateRequest) -> PostingOut:
+        from sqlalchemy.orm import selectinload
         title = await self._title_or_404(user.company_id, data.job_title_id)
         now = utcnow_naive()
         job = await self.postings.add(
@@ -219,7 +253,17 @@ class HRMemberController(HRReviewReader):
                 updated_at=now,
             )
         )
+        service = JobRequirementService(self.session)
+        requirement = await service.create_initial(job, data.schema_definition, data.weight)
+        
         await self.session.commit()
+
+        job = await self.session.scalar(
+            select(Job)
+            .options(selectinload(Job.requirements))
+            .where(Job.id == job.id)
+        )
+
         return _posting_out(job, 0)
 
     async def update_posting(
@@ -230,6 +274,8 @@ class HRMemberController(HRReviewReader):
             raise conflict("A closed posting cannot be edited. Open it again first")
 
         updates = data.model_dump(exclude_unset=True)
+        updates.pop("schema_definition", None)
+        updates.pop("weight", None)
         for required in ("job_title_id", "title", "description", "employment_type"):
             if required in updates and updates[required] is None:
                 raise conflict(f"{required} cannot be empty")
@@ -239,8 +285,49 @@ class HRMemberController(HRReviewReader):
         for key, value in updates.items():
             setattr(job, key, value)
         job.updated_at = utcnow_naive()
+        schema_supplied = "schema_definition" in updates
+        weight_supplied = "weight" in updates
+        if schema_supplied or weight_supplied:
+            service = JobRequirementService(self.session)
+            requirement = await service.update_state(
+                job,
+                schema_definition=data.schema_definition if schema_supplied else None,
+                weight=data.weight if weight_supplied else None,
+            )
+            if requirement is not None:
+                job.requirements = [requirement]
         await self.session.commit()
         return _posting_out(job, await self.postings.count_applicants(job.id))
+
+    async def delete_posting(self, user: HRUser, job_id: int) -> None:
+        try:
+            job = await self.postings.get_for_update(user.company_id, job_id)
+            if job is None:
+                raise not_found("Posting")
+
+            if await self.postings.count_applicants(job.id):
+                await self.session.rollback()
+                raise conflict(
+                    "A posting with applications cannot be deleted. "
+                    "Close the posting instead."
+                )
+
+            await self.postings.delete(job)
+            await self.session.commit()
+        except HTTPException:
+            raise
+        except IntegrityError as error:
+            await self.session.rollback()
+            raise conflict(
+                "The posting cannot be deleted because it is still referenced."
+            ) from error
+        except SQLAlchemyError as error:
+            await self.session.rollback()
+            logger.exception("Could not delete posting %s", job_id)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Unable to delete posting.",
+            ) from error
 
     async def open_posting(self, user: HRUser, job_id: int) -> PostingOut:
         job = await self.get_posting_or_404(user.company_id, job_id)

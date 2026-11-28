@@ -6,6 +6,7 @@ and filters by company_id.
 """
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from models.db.flow_wise.schema import Application, HRUser, Job
 from models.enums import JobStatus
@@ -24,7 +25,20 @@ class PostingRepository:
         )
 
     async def get(self, company_id: int, job_id: int) -> Job | None:
-        query = self._scoped(company_id).where(Job.id == job_id)
+        query = (
+            self._scoped(company_id)
+            .options(selectinload(Job.requirements))
+            .where(Job.id == job_id)
+        )
+        return (await self.session.execute(query)).scalar_one_or_none()
+
+    async def get_for_update(self, company_id: int, job_id: int) -> Job | None:
+        query = (
+            self._scoped(company_id)
+            .options(selectinload(Job.requirements))
+            .where(Job.id == job_id)
+            .with_for_update(of=Job)
+        )
         return (await self.session.execute(query)).scalar_one_or_none()
 
     async def count_applicants(self, job_id: int) -> int:
@@ -67,6 +81,7 @@ class PostingRepository:
         query = (
             select(Job, func.coalesce(applicants.c.n, 0))
             .join(HRUser, Job.created_by == HRUser.id)
+            .options(selectinload(Job.requirements))
             .outerjoin(applicants, applicants.c.job_id == Job.id)
             .where(*conditions)
             .order_by(Job.created_at.desc(), Job.id.desc())
@@ -80,3 +95,6 @@ class PostingRepository:
         self.session.add(job)
         await self.session.flush()
         return job
+
+    async def delete(self, job: Job) -> None:
+        await self.session.delete(job)
