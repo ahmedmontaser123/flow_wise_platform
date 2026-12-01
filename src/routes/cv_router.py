@@ -1,6 +1,7 @@
 
 import os
-from fastapi import APIRouter, Depends, UploadFile, Form,status,Request
+import re
+from fastapi import APIRouter, Depends, UploadFile, File, status, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from helpers import get_settings,Settings
@@ -20,7 +21,14 @@ cv_router = APIRouter(
 )
 
 @cv_router.post("/upload/{project_id}", response_class=JSONResponse)
-async def upload_file(request:Request,project_id:str,file:UploadFile,app_settings:Settings = Depends(get_settings)):
+async def upload_file(request:Request,project_id:str,file:UploadFile = File(...),app_settings:Settings = Depends(get_settings)):
+
+    # keep project folders a single safe path segment
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", project_id or ""):
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={"message": "invalid project id"}
+        )
 
     file_name = file.filename
 

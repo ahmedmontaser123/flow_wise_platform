@@ -247,13 +247,13 @@ with `rejected` allowed at any non-final step. `hired` and `rejected` are termin
 
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
-| POST | `/{job_id}/apply` | none | Multipart application: `full_name`, `email`, `phone`, `education`, `portfolio`, `cv_file`. Creates/reuses candidate by email, deduplicates CV by SHA-256, creates an application. |
+| POST | `/{job_id}/apply` | none | Multipart application: `candidate_data` (reviewed candidate JSON) and `file_id` (returned by `POST /api/v1/cv/upload/{job_id}`). Creates/reuses candidate by email, deduplicates CV by SHA-256, creates an application. |
 
 ### CV — `/api/v1/cv`
 
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
-| POST | `/upload/{project_id}` | none | Validate a PDF CV and store it under the project folder. |
+| POST | `/upload/{project_id}` | none | Validate a PDF CV and store it under the project folder. The apply flow calls this with the job id and passes the returned `file_id` to the apply endpoint. |
 | POST | `/process/{file_id}` | none | **Stub** — not implemented. |
 
 ### Candidates and CV files (legacy)

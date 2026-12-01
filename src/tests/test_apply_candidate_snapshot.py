@@ -1,13 +1,12 @@
-import asyncio
-import io
 import json
 import os
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import fitz
-from fastapi import HTTPException, UploadFile
+from fastapi import HTTPException
 
 from models.db.flow_wise.schema.application import Application
 from models.db.flow_wise.schema.candidate import Candidate
@@ -51,8 +50,9 @@ class ScalarResult:
 
 
 class FakeSession:
-    def __init__(self, existing_candidate):
+    def __init__(self, existing_candidate, existing_cv=None):
         self.existing_candidate = existing_candidate
+        self.existing_cv = existing_cv
         self.added = []
         self.query_number = 0
 
@@ -61,8 +61,11 @@ class FakeSession:
 
     async def execute(self, query):
         self.query_number += 1
-        value = self.existing_candidate if self.query_number == 1 else None
-        return ScalarResult(value)
+        if self.query_number == 1:
+            return ScalarResult(self.existing_candidate)
+        if self.query_number == 3:
+            return ScalarResult(self.existing_cv)
+        return ScalarResult(None)
 
     def add(self, item):
         self.added.append(item)
@@ -83,40 +86,44 @@ class FakeSession:
         pass
 
 
-def make_pdf_upload():
+class FakeProjectController:
+    def __init__(self, project_path):
+        self.project_path = project_path
+
+    def get_project_path(self, project_id):
+        return self.project_path
+
+
+def write_staged_pdf(project_path, name="staged.pdf"):
     document = fitz.open()
     document.new_page()
     content = document.tobytes()
     document.close()
-    return UploadFile(filename="resume.pdf", file=io.BytesIO(content))
+    with open(os.path.join(project_path, name), "wb") as staged:
+        staged.write(content)
 
 
 class ApplyCandidateSnapshotTests(unittest.IsolatedAsyncioTestCase):
-    async def submit(self, session, payload):
-        replaced_sources = []
-
-        def fake_replace(source, destination):
-            replaced_sources.append(source)
-            os.unlink(source)
-
-        with (
-            patch(
-                "routes.apply_router.get_settings",
-                return_value=SimpleNamespace(
-                    MAX_CV_UPLOAD_SIZE_BYTES=1024 * 1024,
-                    CHUNK_SIZE=1024,
+    async def submit(self, session, payload, file_id="staged.pdf"):
+        with tempfile.TemporaryDirectory() as project_path:
+            write_staged_pdf(project_path)
+            with (
+                patch(
+                    "routes.apply_router.get_settings",
+                    return_value=SimpleNamespace(CHUNK_SIZE=1024),
                 ),
-            ),
-            patch("routes.apply_router.os.makedirs"),
-            patch("routes.apply_router.os.replace", side_effect=fake_replace),
-        ):
-            result = await apply_for_job(
-                job_id=7,
-                session=session,
-                candidate_data=json.dumps(payload),
-                cv_file=make_pdf_upload(),
-            )
-        return result, replaced_sources
+                patch(
+                    "routes.apply_router.ProjectController",
+                    return_value=FakeProjectController(project_path),
+                ),
+            ):
+                result = await apply_for_job(
+                    job_id=7,
+                    session=session,
+                    candidate_data=json.dumps(payload),
+                    file_id=file_id,
+                )
+        return result
 
     async def test_submission_snapshots_request_without_updating_reused_candidate(self):
         existing_candidate = Candidate(
@@ -127,22 +134,24 @@ class ApplyCandidateSnapshotTests(unittest.IsolatedAsyncioTestCase):
         )
         session = FakeSession(existing_candidate)
         payload = candidate_payload()
-        result, replaced_sources = await self.submit(session, payload)
+        result = await self.submit(session, payload)
 
         application = next(item for item in session.added if isinstance(item, Application))
+        new_cv = next(item for item in session.added if isinstance(item, CvFile))
         self.assertEqual(result["application_id"], 61)
         self.assertEqual(application.candidate_snapshot, payload)
         self.assertIsNone(application.full_name_snapshot)
         self.assertEqual(existing_candidate.full_name, "Old Candidate Name")
         self.assertEqual(existing_candidate.phone, "old-phone")
-        self.assertEqual(len(replaced_sources), 1)
+        self.assertTrue(new_cv.file_path.endswith("staged.pdf"))
+        self.assertEqual(len(new_cv.file_hash), 64)
 
     async def test_new_candidate_application_stores_empty_portfolio_list(self):
         session = FakeSession(None)
         payload = candidate_payload()
         payload["portfolio"] = []
 
-        result, _ = await self.submit(session, payload)
+        result = await self.submit(session, payload)
 
         candidate = next(item for item in session.added if isinstance(item, Candidate))
         application = next(item for item in session.added if isinstance(item, Application))
@@ -151,6 +160,72 @@ class ApplyCandidateSnapshotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(candidate.email, payload["email"])
         self.assertEqual(application.candidate_snapshot["portfolio"], [])
         self.assertEqual(application.candidate_snapshot["education"], payload["education"])
+
+    async def test_existing_cv_with_same_hash_is_reused(self):
+        existing_candidate = Candidate(
+            id=41,
+            full_name="Candidate",
+            email="candidate@example.com",
+            phone="+123456789",
+        )
+        existing_cv = CvFile(
+            id=77,
+            candidate_id=41,
+            file_path="old/path.pdf",
+            file_hash="a" * 64,
+        )
+        session = FakeSession(existing_candidate, existing_cv=existing_cv)
+
+        result = await self.submit(session, candidate_payload())
+
+        self.assertEqual(result["cv_file_id"], 77)
+        self.assertFalse(any(isinstance(item, CvFile) for item in session.added))
+
+    async def test_unsafe_file_id_is_rejected(self):
+        session = FakeSession(None)
+        with tempfile.TemporaryDirectory() as project_path:
+            with (
+                patch(
+                    "routes.apply_router.get_settings",
+                    return_value=SimpleNamespace(CHUNK_SIZE=1024),
+                ),
+                patch(
+                    "routes.apply_router.ProjectController",
+                    return_value=FakeProjectController(project_path),
+                ),
+            ):
+                with self.assertRaises(HTTPException) as raised:
+                    await apply_for_job(
+                        job_id=7,
+                        session=session,
+                        candidate_data=json.dumps(candidate_payload()),
+                        file_id="../evil.pdf",
+                    )
+
+        self.assertEqual(raised.exception.status_code, 400)
+
+    async def test_missing_staged_cv_is_rejected(self):
+        session = FakeSession(None)
+        with tempfile.TemporaryDirectory() as project_path:
+            with (
+                patch(
+                    "routes.apply_router.get_settings",
+                    return_value=SimpleNamespace(CHUNK_SIZE=1024),
+                ),
+                patch(
+                    "routes.apply_router.ProjectController",
+                    return_value=FakeProjectController(project_path),
+                ),
+            ):
+                with self.assertRaises(HTTPException) as raised:
+                    await apply_for_job(
+                        job_id=7,
+                        session=session,
+                        candidate_data=json.dumps(candidate_payload()),
+                        file_id="missing.pdf",
+                    )
+
+        self.assertEqual(raised.exception.status_code, 404)
 
     async def test_missing_portfolio_rejected_before_database_access(self):
         payload = candidate_payload()
@@ -165,7 +240,7 @@ class ApplyCandidateSnapshotTests(unittest.IsolatedAsyncioTestCase):
                 job_id=7,
                 session=NoDatabaseAccess(),
                 candidate_data=json.dumps(payload),
-                cv_file=None,
+                file_id="staged.pdf",
             )
 
         self.assertEqual(raised.exception.status_code, 422)
@@ -185,7 +260,7 @@ class ApplyCandidateSnapshotTests(unittest.IsolatedAsyncioTestCase):
                 job_id=7,
                 session=NoDatabaseAccess(),
                 candidate_data=json.dumps(payload),
-                cv_file=None,
+                file_id="staged.pdf",
             )
 
         self.assertEqual(raised.exception.status_code, 422)

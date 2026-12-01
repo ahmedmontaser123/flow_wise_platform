@@ -28,7 +28,7 @@ The backend serves the public application page and its assets. After starting th
 http://localhost:8000/apply/{published_job_id}
 ```
 
-The page fetches the published job, uploads and parses a PDF CV, and submits only the candidate-reviewed form after the candidate explicitly selects **Submit application**.
+The page fetches the published job, uploads the PDF CV through the CV upload endpoint, and submits only the candidate-reviewed form after the candidate explicitly selects **Submit application**.
 
 ## Endpoint integration
 
@@ -47,7 +47,7 @@ The page fetches the published job, uploads and parses a PDF CV, and submits onl
 - Applicant reads for Admins use the admin oversight routes. Job and applicant lists respect `items`, `total`, `limit`, and `offset`.
 - Dashboard metrics are calculated from all pages returned by the existing posting and applicant endpoints. Applicant detail calls are limited to four concurrent posting requests.
 - The legacy `/api/jobs` routes use a different job schema and are not used in the HR posting workflow.
-- `/api/cv-files/upload` stages a public PDF CV without creating an Application; `/api/v1/cv/process/{file_id}` parses it. `/api/v1/jobs/{job_id}/apply` associates that staged CV and submits the reviewed candidate data. The older candidate-bound and project-based upload routes remain available.
+- `POST /api/v1/cv/upload/{job_id}` stages a public PDF CV under `src/assets/files/{job_id}/` without creating an Application. `POST /api/v1/jobs/{job_id}/apply` then receives the returned `file_id` plus the reviewed `candidate_data`, resolves the staged file, and creates the Application. The CV is uploaded when the candidate submits the form.
 - The API returns a local `cv_file_path` but has no CV download endpoint; the frontend intentionally does not expose it as a link.
 - Candidate application URLs use `/apply/{job_id}`. Only published jobs can be opened or submitted.
 - HR can copy each published job's candidate application URL from the Job Postings table or posting details.

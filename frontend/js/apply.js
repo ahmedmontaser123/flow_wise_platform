@@ -6,6 +6,7 @@ const jobCard = document.querySelector("#job-card");
 const pageError = document.querySelector("#page-error");
 const fileInput = document.querySelector("#cv-file");
 const fileName = document.querySelector("#file-name");
+const uploadState = document.querySelector("#upload-state");
 const applicationSection = document.querySelector("#application-section");
 const applicationForm = document.querySelector("#application-form");
 const applicationStatus = document.querySelector("#application-status");
@@ -293,6 +294,7 @@ applicationForm.addEventListener("click", (event) => {
 fileInput.addEventListener("change", () => {
   const file = fileInput.files?.[0];
   fileName.textContent = file ? file.name : "PDF only";
+  uploadState.textContent = "The CV is uploaded securely when you submit your application.";
 });
 
 applicationForm.addEventListener("submit", async (event) => {
@@ -320,12 +322,23 @@ applicationForm.addEventListener("submit", async (event) => {
   const submitButton = applicationForm.querySelector("#submit-button");
   submitButton.disabled = true;
 
-  const form = new FormData();
-  form.append("candidate_data", JSON.stringify(candidateDataFromForm()));
-  form.append("cv_file", file);
-
   try {
+    uploadState.textContent = "Uploading your CV…";
+    const cvForm = new FormData();
+    cvForm.append("file", file);
+    const upload = await api.post(
+      `/api/v1/cv/upload/${encodeURIComponent(jobId)}`,
+      null,
+      { form: cvForm, auth: false }
+    );
+
+    uploadState.textContent = "Submitting your application…";
+    const form = new FormData();
+    form.append("candidate_data", JSON.stringify(candidateDataFromForm()));
+    form.append("file_id", upload.file_id);
     await api.post(`/api/v1/jobs/${encodeURIComponent(jobId)}/apply`, null, { form, auth: false });
+
+    uploadState.textContent = "Your CV was uploaded successfully.";
     state.submitted = true;
     applicationForm.querySelectorAll("input, button, textarea, select").forEach((item) => {
       item.disabled = true;
@@ -336,6 +349,7 @@ applicationForm.addEventListener("submit", async (event) => {
     successCard.scrollIntoView({ behavior: "smooth", block: "center" });
   } catch (error) {
     submitButton.disabled = false;
+    uploadState.textContent = "The CV is uploaded securely when you submit your application.";
     showNotice(error instanceof Error ? error.message : "Application submission failed.");
   } finally {
     state.busy = false;
