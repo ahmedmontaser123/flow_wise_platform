@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <link rel="icon" href="data:,">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f6f7fb">
+    <title>Apply | FlowWise</title>
+    <link rel="stylesheet" href="./css/apply.css">
+    <script>
+      window.FLOWWISE_API_URL = window.FLOWWISE_API_URL || "http://localhost:8000";
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="FlowWise home">
+        <span class="brand-mark">F</span>
+        <span>FlowWise <small>Careers</small></span>
+      </a>
+      <span class="secure-note"><span aria-hidden="true">◆</span> Your information is private</span>
+    </header>
+
+    <main class="page-shell">
+      <div class="page-intro">
+        <p class="eyebrow">PUBLIC JOB APPLICATION</p>
+        <h1>Make your next move</h1>
+        <p>Review the role, upload your CV, then check every detail before you apply.</p>
+      </div>
+
+      <div id="page-error" class="notice notice-error" role="alert" hidden></div>
+      <section id="job-card" class="card job-card" aria-labelledby="job-title">
+        <div class="loading-line" aria-label="Loading job details"></div>
+        <p class="muted">Loading job details…</p>
+      </section>
+
+      <section class="card upload-card" aria-labelledby="upload-title">
+        <div class="section-heading">
+          <div class="step-number">1</div>
+          <div>
+            <p class="eyebrow">GET STARTED</p>
+            <h2 id="upload-title">Upload your CV</h2>
+            <p>Upload a PDF CV and enter your information manually before submitting.</p>
+          </div>
+        </div>
+        <form id="cv-upload-form">
+          <label class="file-drop" for="cv-file">
+            <span class="upload-icon" aria-hidden="true">↑</span>
+            <strong>Choose your CV PDF</strong>
+            <span id="file-name" class="muted">PDF only · Maximum 10 MB</span>
+            <input id="cv-file" name="file" type="file" accept=".pdf,application/pdf" required>
+          </label>
+          <div class="upload-actions">
+            <span id="upload-state" class="status-text" role="status" aria-live="polite">The CV is uploaded with your application.</span>
+          </div>
+        </form>
+      </section>
+
+      <section id="application-section" class="card application-card" aria-labelledby="application-title" hidden>
+        <div class="section-heading">
+          <div class="step-number step-purple">2</div>
+          <div>
+            <p class="eyebrow">YOUR APPLICATION</p>
+            <h2 id="application-title">Enter your information</h2>
+            <p>Enter your details manually and attach your CV before applying.</p>
+          </div>
+        </div>
+        <div id="application-status" class="notice" role="status" aria-live="polite" hidden></div>
+        <form id="application-form" novalidate></form>
+      </section>
+
+      <section id="success-card" class="card success-card" role="status" hidden>
+        <div class="success-icon" aria-hidden="true">✓</div>
+        <p class="eyebrow">APPLICATION RECEIVED</p>
+        <h2>Thank you for applying</h2>
+        <p>Your application has been submitted successfully. The hiring team will review it.</p>
+      </section>
+
+      <footer class="page-footer">FlowWise · Candidate application</footer>
+    </main>
+    <script type="module" src="./js/apply.js"></script>
+  </body>
+</html>

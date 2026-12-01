@@ -1,49 +1,46 @@
-from fastapi import FastAPI
-from helpers import get_settings
-from models.db.connection_database import *
-from models.db.flow_wise.schema import Base
-from stores.LLM  import LLMProviderFactory
-from routes import cv_router
 
+from contextlib import asynccontextmanager
 import logging
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+
+from models.db.connection_database import engine
+from routes import *
+from services.skills_catalog_service import SkillsCatalog
 
 logger = logging.getLogger(__name__)
 
 
-
-
-
-app = FastAPI()
-
-app.generation_client = None
-
-
-async def startup_event():
-
-    settings = get_settings()
-    app.generation_client = None
-
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.skills_catalog = SkillsCatalog.from_xlsx()
     try:
-        llm_provider_factory = LLMProviderFactory(settings)
-        generation_client = llm_provider_factory.create(provider=settings.GENERATION_BACKEND)
-
-        if generation_client is None:
-            logger.error(
-                "Unknown generation backend: %s", settings.GENERATION_BACKEND
-            )
-            return
-
-        generation_client.set_generation_model(settings.HUGGINGFACE_MODEL_NAME)
-        app.generation_client = generation_client
-
-    except Exception:
-        app.generation_client = None
-        logger.exception("Generation model could not be loaded")
-
-    print("Application started")
+        yield
+    finally:
+        del app.state.skills_catalog
 
 
+app = FastAPI(lifespan=lifespan)
 
-app.router.on_startup.append(startup_event)
+# CORS configuration
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://127.0.0.1:5500",
+        "http://localhost:5500",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-app.include_router(cv_router)
+# Register routers
+app.include_router(hr_auth_router)
+app.include_router(hr_admin_router)
+app.include_router(hr_member_router)
+app.include_router(candidate_apply_router)
+app.include_router(candidate_router)
+app.include_router(job_router)
+app.include_router(skills_router)

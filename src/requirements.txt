@@ -15,10 +15,11 @@ SQLAlchemy==2.0.29
 asyncpg==0.29.0
 alembic==1.13.1
 
-# LangChain & PDF
+# LangChain & PDF Processing
 langchain-community==0.4.2
 pymupdf==1.28.2
 aiofiles==25.1.0
+openpyxl==3.1.5
 
 # Hugging Face
 huggingface-hub==1.33.0
@@ -35,3 +36,8 @@ torch==2.15.0
 # AI Providers
 groq==0.33.0
 cohere==4.57
+
+# HR Authentication
+passlib[bcrypt]==1.7.4
+bcrypt==4.0.1
+PyJWT==2.9.0

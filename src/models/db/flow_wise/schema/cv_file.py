@@ -1,8 +1,6 @@
-﻿from datetime import datetime , timezone
-
+from datetime import datetime, timezone
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import relationship
-
 from .base import Base
 
 
@@ -17,10 +15,12 @@ class CvFile(Base):
         index=True,
     )
     file_path = Column(String(500), nullable=False)
-    created_at = Column(DateTime, nullable=False, default=datetime.now(timezone.utc))
+    
+    file_hash = Column(String(64), nullable=True) 
 
-    # relationships
-    # candidates 1 -> N CV / CV 1 -> 1 parsed / CV 1 -> N Application
+    created_at = Column(DateTime(timezone=True) ,nullable=False ,default=lambda: datetime.now(timezone.utc))
+
+    
     candidate = relationship("Candidate", back_populates="cvs")
     parsed = relationship(
         "CvParsed",
@@ -28,6 +28,4 @@ class CvFile(Base):
         uselist=False,
         cascade="all, delete-orphan",
     )
-    # cv_file_id is ON DELETE RESTRICT on applications, so a CV that is still
-    # referenced cannot be deleted -- no delete-orphan cascade here on purpose.
     applications = relationship("Application", back_populates="cv_file")
