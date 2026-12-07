@@ -1,6 +1,6 @@
 import os
 import hashlib
-from fastapi import APIRouter, Depends, Form, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, status
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_
@@ -17,6 +17,7 @@ from models.enums.job_status_enum import JobStatus
 from controllers.project_controller import ProjectController
 from helpers import get_settings
 from schema.candidate_schema import CandidateSnapshot
+from services.ats_application_service import score_application_background
 
 DBSession = Annotated[AsyncSession, Depends(get_db_session)]
 
@@ -34,6 +35,7 @@ def _hash_stored_cv(file_path: str, chunk_size: int) -> str:
 @candidate_apply_router.post("/{job_id}/apply", status_code=status.HTTP_201_CREATED)
 async def apply_for_job(
     job_id: int,
+    background_tasks: BackgroundTasks,
     session: DBSession,
     candidate_data: str = Form(...),
     file_id: str = Form(...),
@@ -153,6 +155,8 @@ async def apply_for_job(
     except Exception:
         await session.rollback()
         raise
+
+    background_tasks.add_task(score_application_background, new_application.id)
 
     return {
         "message": "Application submitted successfully.",

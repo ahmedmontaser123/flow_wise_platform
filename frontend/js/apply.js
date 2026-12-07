@@ -21,7 +21,18 @@ const LANGUAGE_PROFICIENCIES = [
 ];
 
 const jobId = new URLSearchParams(window.location.search).get("job_id");
-const state = { busy: false, submitted: false };
+const state = {
+  busy: false,
+  submitted: false,
+  uploading: false,
+  fileId: null,
+  selectionId: 0,
+  removedParsedSkills: new Set(),
+  formReady: false,
+  parsedData: null,
+};
+
+uploadState.textContent = "Select a PDF CV to upload and parse it automatically.";
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -68,12 +79,12 @@ function renderJob(job) {
   `;
 }
 
-function educationEntry() {
-  return `<div class="entry-card education-entry">
-    <div class="entry-field"><label>Degree</label><input name="degree" type="text" required></div>
-    <div class="entry-field"><label>University</label><input name="University" type="text" required></div>
-    <div class="entry-field"><label>Field of study</label><input name="field_of_study" type="text" required></div>
-    <div class="entry-field"><label>Graduation year</label><input name="graduation_year" type="text" required></div>
+function educationEntry(values = {}, parsed = false) {
+  return `<div class="entry-card education-entry" ${parsed ? 'data-cv-parsed="true"' : ""}>
+    <div class="entry-field"><label>Degree</label><input name="degree" type="text" required value="${escapeHtml(values.degree)}"></div>
+    <div class="entry-field"><label>University</label><input name="University" type="text" required value="${escapeHtml(values.University)}"></div>
+    <div class="entry-field"><label>Field of study</label><input name="field_of_study" type="text" required value="${escapeHtml(values.field_of_study)}"></div>
+    <div class="entry-field"><label>Graduation year</label><input name="graduation_year" type="text" required value="${escapeHtml(values.graduation_year)}"></div>
     <button class="icon-button" type="button" data-entry-action="remove" aria-label="Remove education entry">×</button>
   </div>`;
 }
@@ -171,6 +182,12 @@ function renderApplicationForm() {
   initSkillsAutocomplete(applicationForm.querySelector("#skill-input"), {
     onAdd: addSkillTag,
   });
+  state.formReady = true;
+  if (state.parsedData) {
+    populateApplicationForm(state.parsedData);
+    state.parsedData = null;
+  }
+  updateSubmitButton();
 }
 
 function candidateDataFromForm() {
@@ -208,12 +225,14 @@ function candidateDataFromForm() {
   };
 }
 
-function addSkillTag(value = applicationForm.querySelector("#skill-input").value) {
+function addSkillTag(value = applicationForm.querySelector("#skill-input").value, { parsed = false } = {}) {
   const input = applicationForm.querySelector("#skill-input");
   const skill = String(value ?? "").trim();
   if (!skill) {
-    input.value = "";
-    input.focus();
+    if (!parsed) {
+      input.value = "";
+      input.focus();
+    }
     return false;
   }
 
@@ -221,14 +240,17 @@ function addSkillTag(value = applicationForm.querySelector("#skill-input").value
   const alreadyAdded = Array.from(applicationForm.querySelectorAll(".skill-chip"))
     .some((chip) => (chip.dataset.skillName || "").trim().toLocaleLowerCase() === normalizedSkill);
   if (alreadyAdded) {
-    input.value = "";
-    input.focus();
+    if (!parsed) {
+      input.value = "";
+      input.focus();
+    }
     return false;
   }
 
   const tag = document.createElement("span");
   tag.className = "skill-chip";
   tag.dataset.skillName = skill;
+  if (parsed) tag.dataset.cvParsed = "true";
   tag.setAttribute("role", "listitem");
 
   const label = document.createElement("span");
@@ -242,9 +264,155 @@ function addSkillTag(value = applicationForm.querySelector("#skill-input").value
 
   tag.append(label, removeButton);
   applicationForm.querySelector("#skills-tags").append(tag);
-  input.value = "";
-  input.focus();
+  if (!parsed) {
+    input.value = "";
+    input.focus();
+  }
   return true;
+}
+
+function updateSubmitButton() {
+  const submitButton = applicationForm.querySelector("#submit-button");
+  if (submitButton) {
+    submitButton.disabled = state.busy || state.uploading || state.submitted;
+  }
+}
+
+function validateCvFile(file) {
+  if (!file.name.toLowerCase().endsWith(".pdf")) {
+    return "Choose a file with a .pdf extension.";
+  }
+  if (file.size > 10485760) {
+    return "The CV exceeds the 10 MB upload limit.";
+  }
+  return null;
+}
+
+function markApplicationFieldEdited(event) {
+  const field = event.target;
+  if (field.matches('[name="full_name"], [name="email"], [name="phone"]')) {
+    field.dataset.cvUserEdited = "true";
+  }
+
+  const education = field.closest(".education-entry");
+  if (education?.dataset.cvParsed === "true") {
+    education.dataset.cvUserEdited = "true";
+  }
+}
+
+function populateApplicationForm(data) {
+  const parsedFields = {
+    full_name: data.name,
+    email: data.email,
+    phone: data.phone,
+  };
+
+  for (const [name, value] of Object.entries(parsedFields)) {
+    const field = applicationForm.elements.namedItem(name);
+    if (!field || field.dataset.cvUserEdited === "true") continue;
+
+    const parsedValue = typeof value === "string" ? value.trim() : "";
+    if (parsedValue) {
+      field.value = parsedValue;
+      field.dataset.cvAutofilled = "true";
+    } else if (field.dataset.cvAutofilled === "true") {
+      field.value = "";
+      delete field.dataset.cvAutofilled;
+    }
+  }
+
+  applicationForm.querySelectorAll(".education-entry[data-cv-parsed]").forEach((entry) => {
+    if (entry.dataset.cvUserEdited !== "true") entry.remove();
+  });
+  if (Array.isArray(data.education)) {
+    for (const item of data.education) {
+      const education = {
+        degree: item?.degree ?? "",
+        University: item?.institution ?? "",
+        field_of_study: "",
+        graduation_year: item?.year ?? "",
+      };
+      if (Object.values(education).some((value) => String(value).trim())) {
+        applicationForm.querySelector("#education-list").insertAdjacentHTML(
+          "beforeend",
+          educationEntry(education, true),
+        );
+      }
+    }
+  }
+
+  applicationForm.querySelectorAll(".skill-chip[data-cv-parsed]").forEach((tag) => tag.remove());
+  if (Array.isArray(data.skills)) {
+    for (const skill of data.skills) {
+      const value = typeof skill === "string" ? skill.trim() : "";
+      if (value && !state.removedParsedSkills.has(value.toLocaleLowerCase())) {
+        addSkillTag(value, { parsed: true });
+      }
+    }
+  }
+}
+
+async function uploadAndParseCv(file, selectionId) {
+  state.uploading = true;
+  updateSubmitButton();
+  uploadState.textContent = "Uploading your CV…";
+
+  const cvForm = new FormData();
+  cvForm.append("file", file);
+
+  try {
+    const upload = await api.post(
+      `/api/v1/cv/upload/${encodeURIComponent(jobId)}`,
+      null,
+      { form: cvForm, auth: false },
+    );
+    if (selectionId !== state.selectionId || state.submitted) return;
+    if (typeof upload?.file_id !== "string" || !upload.file_id) {
+      throw new Error("The CV upload response did not include a file reference.");
+    }
+
+    state.fileId = upload.file_id;
+    state.uploading = false;
+    updateSubmitButton();
+    uploadState.textContent = "CV uploaded. Parsing your information…";
+
+    const parsed = await api.post(
+      `/api/v1/cv/process/${encodeURIComponent(jobId)}?file_id=${encodeURIComponent(upload.file_id)}`,
+      null,
+      { auth: false },
+    );
+    if (selectionId !== state.selectionId || state.busy || state.submitted) return;
+    if (!parsed?.data || typeof parsed.data !== "object" || Array.isArray(parsed.data)) {
+      throw new Error("The CV parser returned an invalid response.");
+    }
+
+    state.parsedData = parsed.data;
+    if (state.formReady) {
+      populateApplicationForm(state.parsedData);
+      state.parsedData = null;
+    }
+    hideNotice();
+    uploadState.textContent = "CV parsed. Review and edit your application before submitting.";
+  } catch (error) {
+    if (selectionId !== state.selectionId || state.busy || state.submitted) return;
+
+    if (!state.fileId) {
+      uploadState.textContent = "CV upload failed. Select the file again to retry.";
+      showNotice(error instanceof Error ? error.message : "CV upload failed.");
+    } else {
+      uploadState.textContent = "CV uploaded, but parsing failed. You can complete the form manually.";
+      showNotice(
+        error instanceof Error
+          ? `CV parsing failed: ${error.message} You can complete the form manually.`
+          : "CV parsing failed. You can complete the form manually.",
+      );
+    }
+  } finally {
+    if (selectionId === state.selectionId && state.uploading) {
+      state.uploading = false;
+      updateSubmitButton();
+    }
+  }
 }
 
 async function loadJob() {
@@ -278,7 +446,13 @@ applicationForm.addEventListener("click", (event) => {
       addSkillTag();
       break;
     case "remove-skill":
-      button.closest(".skill-chip")?.remove();
+      {
+        const tag = button.closest(".skill-chip");
+        if (tag?.dataset.cvParsed === "true") {
+          state.removedParsedSkills.add((tag.dataset.skillName || "").toLocaleLowerCase());
+        }
+        tag?.remove();
+      }
       break;
     case "add-language":
       applicationForm.querySelector("#languages-list").insertAdjacentHTML("beforeend", languageEntry());
@@ -291,15 +465,49 @@ applicationForm.addEventListener("click", (event) => {
   }
 });
 
-fileInput.addEventListener("change", () => {
+applicationForm.addEventListener("input", markApplicationFieldEdited);
+applicationForm.addEventListener("change", markApplicationFieldEdited);
+
+fileInput.addEventListener("change", async () => {
+  const selectionId = ++state.selectionId;
   const file = fileInput.files?.[0];
+  state.fileId = null;
+  state.uploading = false;
+  state.parsedData = null;
   fileName.textContent = file ? file.name : "PDF only";
-  uploadState.textContent = "The CV is uploaded securely when you submit your application.";
+  hideNotice();
+
+  if (!file) {
+    uploadState.textContent = "Select a PDF CV to upload and parse it automatically.";
+    updateSubmitButton();
+    return;
+  }
+
+  const validationError = validateCvFile(file);
+  if (validationError) {
+    uploadState.textContent = validationError;
+    showNotice(validationError);
+    updateSubmitButton();
+    return;
+  }
+  if (!jobId) {
+    const message = "The application link is invalid.";
+    uploadState.textContent = message;
+    showNotice(message);
+    updateSubmitButton();
+    return;
+  }
+
+  uploadAndParseCv(file, selectionId);
 });
 
 applicationForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (state.busy || state.submitted) return;
+  if (state.uploading) {
+    showNotice("Wait for the CV upload to finish before submitting.");
+    return;
+  }
   if (!applicationForm.reportValidity()) return;
 
   const file = fileInput.files?.[0];
@@ -308,37 +516,30 @@ applicationForm.addEventListener("submit", async (event) => {
     showNotice("Choose a PDF CV to continue.");
     return;
   }
-  if (!file.name.toLowerCase().endsWith(".pdf")) {
-    showNotice("Choose a file with a .pdf extension.");
+  const validationError = validateCvFile(file);
+  if (validationError) {
+    showNotice(validationError);
     return;
   }
-  if (file.size > 10485760) {
-    showNotice("The CV exceeds the 10 MB upload limit.");
+  if (!state.fileId) {
+    showNotice("Wait for the selected CV to upload successfully before submitting.");
     return;
   }
 
   hideNotice();
   state.busy = true;
-  const submitButton = applicationForm.querySelector("#submit-button");
-  submitButton.disabled = true;
+  const fileId = state.fileId;
+  fileInput.disabled = true;
+  updateSubmitButton();
 
   try {
-    uploadState.textContent = "Uploading your CV…";
-    const cvForm = new FormData();
-    cvForm.append("file", file);
-    const upload = await api.post(
-      `/api/v1/cv/upload/${encodeURIComponent(jobId)}`,
-      null,
-      { form: cvForm, auth: false }
-    );
-
     uploadState.textContent = "Submitting your application…";
     const form = new FormData();
     form.append("candidate_data", JSON.stringify(candidateDataFromForm()));
-    form.append("file_id", upload.file_id);
+    form.append("file_id", fileId);
     await api.post(`/api/v1/jobs/${encodeURIComponent(jobId)}/apply`, null, { form, auth: false });
 
-    uploadState.textContent = "Your CV was uploaded successfully.";
+    uploadState.textContent = "Your CV and application were submitted successfully.";
     state.submitted = true;
     applicationForm.querySelectorAll("input, button, textarea, select").forEach((item) => {
       item.disabled = true;
@@ -348,11 +549,12 @@ applicationForm.addEventListener("submit", async (event) => {
     successCard.hidden = false;
     successCard.scrollIntoView({ behavior: "smooth", block: "center" });
   } catch (error) {
-    submitButton.disabled = false;
-    uploadState.textContent = "The CV is uploaded securely when you submit your application.";
+    fileInput.disabled = false;
+    uploadState.textContent = "Your CV is uploaded. You can try submitting your application again.";
     showNotice(error instanceof Error ? error.message : "Application submission failed.");
   } finally {
     state.busy = false;
+    updateSubmitButton();
   }
 });
 

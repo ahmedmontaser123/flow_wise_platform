@@ -47,7 +47,7 @@ class Settings(BaseSettings):
 
     # Generation Configuration
     GENERATION_BACKEND: str | None = None
-    GENERATION_MODEL_ID: str | None = None
+    GENERATION_BACKEND_GROQ: str | None = None
     INPUT_MAX_CHARACTER: int | None = None
     MAX_OUTPUT_TOKENS: int | None = None
     TEMPERATURE: float | None = None

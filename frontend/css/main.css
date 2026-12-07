@@ -102,7 +102,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 
 .panel, .kpi-card { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
 .panel { padding: 20px; }
-.panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; margin-bottom: 17px; }
+.panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; margin-bottom: 17px; margin-right: 10px; margin-left: 10px; margin-top: 10px; }
 .panel-heading h2 { margin: 0 0 6px; color: var(--navy); font: 700 14px "Manrope", sans-serif; letter-spacing: -.25px; }
 .panel-heading p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .panel-heading > a { flex-shrink: 0; margin-top: 2px; font-size: 10px; font-weight: 650; }
@@ -211,9 +211,169 @@ td:last-child, th:last-child { padding-right: 17px; }
 .selector-label { color: #a1aabc; font-size: 9px; font-weight: 700; letter-spacing: .5px; }
 .selector-app-count { margin-left: 4px; font-weight: 500; letter-spacing: 0; }
 
+.applicant-toolbar { border-bottom: 1px solid #eff1f5; }
+.applicant-filter-bar { min-height: auto; flex-wrap: wrap; border-bottom: 0; }
+.applicant-filter-bar .select-control { min-width: 150px; }
+.applicant-score-input { width: 100px; min-width: 100px !important; }
+.applicant-skills-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 17px 12px;
+}
+.applicant-skills-filter > span {
+  color: #929db0;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.applicant-selection-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 17px;
+  border-top: 1px solid #f3f4f7;
+  color: #758199;
+  font-size: 10px;
+}
+.matching-count { margin-left: auto; }
+.applicant-filter-actions { display: flex; gap: 7px; margin-left: 6px; }
+.applicant-checkbox { width: 15px; height: 15px; accent-color: #4361ee; }
+.selected-row { background: #f7f9ff; }
+.selection-column { color: #929db0; font-size: 9px; }
+.ats-score { font-size: 13px; }
+.ats-score,
+.ats-final-score-value { color: #1b6b50; }
+.ats-score.score-red,
+.ats-final-score-value.score-red { color: #b4232f; }
+.ats-score.score-yellow,
+.ats-final-score-value.score-yellow { color: #8a6500; }
+.ats-score.score-light-green,
+.ats-final-score-value.score-light-green { color: #4f8f3d; }
+.ats-score.score-dark-green,
+.ats-final-score-value.score-dark-green { color: #176b3a; }
+.ats-score.score-unavailable,
+.ats-final-score-value.score-unavailable { color: #64748b; }
+.ats-pending { color: #9a7a38; font-size: 10px; font-weight: 700; }
+
+.ats-evaluation-state,
+.ats-evaluation-report {
+  margin: 14px 0;
+  padding: 16px;
+  border: 1px solid #e8ecf4;
+  border-radius: 10px;
+  background: #fbfcff;
+}
+.ats-evaluation-state h3 { margin: 5px 0 0; color: var(--navy); }
+.ats-evaluation-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.ats-evaluation-head h3 { margin: 4px 0 0; color: var(--navy); }
+.ats-final-score { display: grid; gap: 3px; text-align: right; }
+.ats-final-score span,
+.ats-recommendation span { color: #929db0; font-size: 9px; }
+.ats-final-score strong { color: #1b6b50; font-size: 26px; }
+.ats-recommendation {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-top: 1px solid #edf0f5;
+  border-bottom: 1px solid #edf0f5;
+}
+.ats-recommendation strong { color: #35435b; font-size: 11px; }
+.ats-assessments,
+.ats-strengths-weaknesses {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.ats-strengths-weaknesses { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ats-assessments article,
+.ats-strengths-weaknesses article {
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid #edf0f5;
+  border-radius: 8px;
+  background: #fff;
+}
+.ats-assessments h4,
+.ats-strengths-weaknesses h4 {
+  margin: 0 0 7px;
+  color: #35435b;
+  font-size: 10px;
+}
+.ats-assessments p,
+.ats-strengths-weaknesses li {
+  margin: 0;
+  color: #6d798d;
+  font-size: 10px;
+  line-height: 1.55;
+}
+.ats-strengths-weaknesses ul { margin: 0; padding-left: 16px; }
+
 .modal { width: min(570px, calc(100vw - 28px)); max-height: min(90vh, 900px); padding: 0; overflow: auto; border: 1px solid #e5e8ef; border-radius: 14px; color: var(--ink); background: #fff; box-shadow: 0 24px 80px rgba(23, 35, 60, .22); }
 .modal::backdrop { background: rgba(25, 35, 56, .42); backdrop-filter: blur(2px); }
 .modal-wide { width: min(760px, calc(100vw - 28px)); }
+.applicant-details-modal {
+  display: flex;
+  width: min(855px, calc(100vw - 32px));
+  height: min(90vh, 1350px);
+  min-width: min(320px, calc(100vw - 24px));
+  min-height: min(480px, calc(100vh - 32px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  flex-direction: column;
+  resize: both;
+  overflow: hidden;
+}
+.applicant-details-modal:not([open]) { display: none; }
+.applicant-details-modal .modal-header { flex: 0 0 auto; }
+.applicant-details-modal .modal-body {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  container-type: inline-size;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.applicant-details-modal .applicant-profile p,
+.applicant-details-modal .ats-recommendation strong,
+.applicant-details-modal .detail-grid dt,
+.applicant-details-modal .detail-grid dd,
+.applicant-details-modal .ats-assessments p,
+.applicant-details-modal .ats-strengths-weaknesses li,
+.applicant-details-modal .parsed-data,
+.applicant-details-modal .parsed-data pre {
+  font-size: 13px;
+}
+.applicant-details-modal .ats-final-score span,
+.applicant-details-modal .ats-recommendation span { font-size: 12px; }
+.applicant-details-modal .ats-assessments h4,
+.applicant-details-modal .ats-strengths-weaknesses h4 {
+  font-size: 13px;
+}
+.applicant-details-modal .ats-strengths-weaknesses .strengths-title { color: #167447; }
+.applicant-details-modal .ats-strengths-weaknesses .weaknesses-title { color: #b4232f; }
+.applicant-details-modal .pipeline-step small { font-size: 11px; }
+.applicant-details-modal .ats-assessments { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.applicant-details-modal .ats-strengths-weaknesses { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.applicant-details-modal .detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (max-width: 650px) {
+  .applicant-details-modal .ats-assessments,
+  .applicant-details-modal .ats-strengths-weaknesses,
+  .applicant-details-modal .detail-grid { grid-template-columns: 1fr; }
+  .applicant-details-modal .detail-grid > .detail-span { grid-column: auto; }
+  .applicant-details-modal .pipeline { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 14px; }
+  .applicant-details-modal .pipeline-step:nth-child(5)::before { display: none; }
+}
 .modal-header { position: sticky; z-index: 2; top: 0; display: flex; align-items: center; justify-content: space-between; padding: 18px 22px 15px; border-bottom: 1px solid #eff1f5; background: #fff; }
 .modal-header h2 { margin: 5px 0 0; color: var(--navy); font: 700 17px "Manrope", sans-serif; }
 .modal-body { padding: 19px 22px 22px; }
@@ -364,6 +524,12 @@ td:last-child, th:last-child { padding-right: 17px; }
   .applicant-selector { align-items: stretch; flex-direction: column; }
   .applicant-selector .field { width: 100%; }
   .selector-summary { flex-wrap: wrap; }
+  .applicant-filter-bar .select-control,
+  .applicant-score-input { width: 100%; min-width: 100% !important; }
+  .matching-count { width: 100%; margin-left: 0; }
+  .applicant-filter-actions { width: 100%; margin-left: 0; }
+  .ats-assessments { grid-template-columns: 1fr; }
+  .ats-strengths-weaknesses { grid-template-columns: 1fr; }
   .auth-layout { grid-template-columns: 1fr; }
   .auth-art { display: none; }
   .auth-panel { min-height: 100vh; padding: 25px 22px; }
@@ -387,6 +553,14 @@ td:last-child, th:last-child { padding-right: 17px; }
   .field-span { grid-column: auto; }
   .form-actions { grid-column: auto; }
   .modal-body { padding: 15px; }
+  .applicant-details-modal {
+    width: calc(100vw - 24px);
+    height: 88vh;
+    min-width: calc(100vw - 24px);
+    min-height: min(360px, calc(100vh - 24px));
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 24px);
+  }
   .modal-header { padding: 15px; }
   .detail-grid { grid-template-columns: 1fr; }
   .detail-grid > .detail-span { grid-column: auto; }

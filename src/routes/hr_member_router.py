@@ -2,7 +2,8 @@
 from fastapi import APIRouter, Depends, Query, Response, status
 from typing import Annotated
 
-from models.enums import ApplicationStatus, JobStatus
+from models.enums import JobStatus
+from helpers.applicant_filters import normalize_applicant_filters
 
 from controllers.hr_member_controller import HRMemberController
 from models.db.flow_wise.schema import HRUser
@@ -142,12 +143,50 @@ async def list_applicants(
     job_id: int,
     current: CurrentMember,
     session: AsyncSession = Depends(get_db_session),
-    status_filter: ApplicationStatus | None = Query(default=None, alias="status"),
+    status_filter: str | None = Query(default=None, alias="status", max_length=32),
+    min_score: str | None = Query(default=None, max_length=64),
+    max_score: str | None = Query(default=None, max_length=64),
+    recommendation: str | None = Query(default=None, max_length=32),
+    experience_level: str | None = Query(default=None, max_length=32),
+    skills: list[str] | None = Query(default=None),
+    education_degree: str | None = Query(default=None, max_length=150),
+    education_field: str | None = Query(default=None, max_length=150),
+    sort: str = Query(
+        default="ats_desc",
+        pattern="^(ats_desc|ats_asc|applied_desc|applied_asc)$",
+    ),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ):
+    filters = normalize_applicant_filters(
+        status_filter=status_filter,
+        min_score=min_score,
+        max_score=max_score,
+        recommendation=recommendation,
+        experience_level=experience_level,
+        skills=skills,
+        education_degree=education_degree,
+        education_field=education_field,
+    )
     return await HRMemberController(session).list_applicants(
-        current.company_id, job_id, status=status_filter, limit=limit, offset=offset
+        current.company_id,
+        job_id,
+        **filters,
+        sort=sort,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@hr_member_router.get("/postings/{job_id}/applicant-filter-options")
+async def applicant_filter_options(
+    job_id: int,
+    current: CurrentMember,
+    session: AsyncSession = Depends(get_db_session),
+):
+    return await HRMemberController(session).applicant_filter_options(
+        current.company_id,
+        job_id,
     )
 
 

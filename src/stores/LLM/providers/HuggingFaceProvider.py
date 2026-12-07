@@ -86,7 +86,17 @@ class HuggingFaceProvider(LLmInterface):
             )
 
             self.model.eval()
+            self.logger.info(f"CUDA available: {torch.cuda.is_available()}")
+            self.logger.info(f"Selected device: {self.device}")
 
+            if self.device == "cuda":
+                self.logger.info(
+                    f"GPU: {torch.cuda.get_device_name(0)}"
+                )
+                self.logger.info(
+                    f"VRAM allocated: "
+                    f"{torch.cuda.memory_allocated(0) / 1024**3:.2f} GB"
+                )
             self.logger.info(
                 f"Model loaded successfully: {model_id}"
             )
@@ -191,8 +201,14 @@ class HuggingFaceProvider(LLmInterface):
             )
         }
 
-    def generate_text(self,prompt: str,chat_history: list = None,max_output_tokens: int = None,temperature: float = None):
 
+    def generate_text(
+        self,
+        prompt: str,
+        chat_history: list = None,
+        max_output_tokens: int = None,
+        temperature: float = None
+    ):
         if self.model is None or self.tokenizer is None:
             self.logger.error("Generation model not loaded")
             return None
@@ -203,7 +219,7 @@ class HuggingFaceProvider(LLmInterface):
             or DEFAULT_MAX_NEW_TOKENS
         )
 
-        # temperature and chat_history are accepted for interface
+        # Construct NuExtract prompt
         prompt = self.construct_prompt(prompt)
         inputs = self._prepare_inputs(prompt)
 
@@ -215,7 +231,6 @@ class HuggingFaceProvider(LLmInterface):
 
         try:
             with torch.inference_mode():
-
                 outputs = self.model.generate(
                     **inputs,
                     do_sample=False,
@@ -232,7 +247,7 @@ class HuggingFaceProvider(LLmInterface):
             self.logger.exception("Error generating text")
             raise RuntimeError("Text generation failed") from e
 
-        # Decode only the newly generated tokens, never the prompt.
+        # Decode only newly generated tokens
         generated_tokens = outputs[
             :, inputs["input_ids"].shape[1]:
         ]
@@ -242,8 +257,36 @@ class HuggingFaceProvider(LLmInterface):
             skip_special_tokens=True
         ).strip()
 
-        # Some checkpoints repeat the output marker at the start.
+        # Remove repeated output marker if present
         if response.startswith(NUEXTRACT_OUTPUT_MARKER):
-            response = response[len(NUEXTRACT_OUTPUT_MARKER):].strip()
+            response = response[
+                len(NUEXTRACT_OUTPUT_MARKER):
+            ].strip()
+
+        # Generation diagnostics
+        generated_token_count = generated_tokens.shape[1]
+
+        hit_token_limit = (
+            generated_token_count >= max_output_tokens
+        )
+
+        self.logger.warning(
+            "NuExtract generation diagnostics | "
+            "Generated tokens: %s | "
+            "Max new tokens: %s | "
+            "Hit token limit: %s | "
+            "Output characters: %s",
+            generated_token_count,
+            max_output_tokens,
+            hit_token_limit,
+            len(response)
+        )
+
+        # Log only the ending to help identify incomplete JSON
+        self.logger.warning(
+            "NuExtract output ending (last 500 chars): %r",
+            response[-500:]
+        )
 
         return response
+

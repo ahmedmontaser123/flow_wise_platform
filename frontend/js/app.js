@@ -16,8 +16,25 @@ const state = {
   jobs: { offset: 0, status: "", jobTitleId: "", mine: false },
   titles: { offset: 0, search: "" },
   team: { offset: 0, status: "", search: "" },
-  applicants: { jobId: "", offset: 0, status: "" },
+  applicants: {
+    jobId: "",
+    offset: 0,
+    status: "",
+    minScore: "",
+    maxScore: "",
+    recommendation: "",
+    experienceLevel: "",
+    skills: [],
+    educationDegree: "",
+    educationField: "",
+    sort: "ats_desc",
+    explicitIds: new Set(),
+    excludedIds: new Set(),
+    allMatching: false,
+    filterSignature: "",
+  },
 };
+let modalGeneration = 0;
 const cache = new Map();
 const APPLICATION_STATUSES = [
   "not_received", "received", "screened", "shortlisted",
@@ -100,6 +117,81 @@ function statusBadge(value) {
   return `<span class="badge badge-${escapeHtml(status)}">${escapeHtml(humanize(status) || "Unknown")}</span>`;
 }
 
+function finalScoreColorClass(score) {
+  if (
+    score === null
+    || score === undefined
+    || score === ""
+    || typeof score === "boolean"
+  ) return "score-unavailable";
+  const value = Number(score);
+  if (!Number.isFinite(value)) return "score-unavailable";
+  if (value < 50) return "score-red";
+  if (value <= 70) return "score-yellow";
+  if (value <= 85) return "score-light-green";
+  return "score-dark-green";
+}
+
+function inactiveApplicantFilter(value) {
+  const normalized = String(value ?? "").trim();
+  return !normalized || normalized.toLowerCase() === "all" ? "" : normalized;
+}
+
+function applicantFilterSignature(jobId) {
+  const applicant = state.applicants;
+  return JSON.stringify({
+    jobId: String(jobId),
+    status: inactiveApplicantFilter(applicant.status),
+    minScore: inactiveApplicantFilter(applicant.minScore),
+    maxScore: inactiveApplicantFilter(applicant.maxScore),
+    recommendation: inactiveApplicantFilter(applicant.recommendation),
+    experienceLevel: inactiveApplicantFilter(applicant.experienceLevel),
+    skills: applicant.skills
+      .map(inactiveApplicantFilter)
+      .filter(Boolean)
+      .sort(),
+    educationDegree: inactiveApplicantFilter(applicant.educationDegree),
+    educationField: inactiveApplicantFilter(applicant.educationField),
+  });
+}
+
+function clearApplicantSelection() {
+  state.applicants.explicitIds.clear();
+  state.applicants.excludedIds.clear();
+  state.applicants.allMatching = false;
+  state.applicants.filterSignature = "";
+}
+
+function resetApplicantFilters(jobId = state.applicants.jobId) {
+  clearApplicantSelection();
+  state.applicants.jobId = jobId;
+  state.applicants.status = "";
+  state.applicants.minScore = "";
+  state.applicants.maxScore = "";
+  state.applicants.recommendation = "";
+  state.applicants.experienceLevel = "";
+  state.applicants.skills = [];
+  state.applicants.educationDegree = "";
+  state.applicants.educationField = "";
+  state.applicants.offset = 0;
+}
+
+function applicantIsSelected(applicationId, matchingTotal) {
+  const applicant = state.applicants;
+  if (applicant.allMatching) {
+    return !applicant.excludedIds.has(Number(applicationId));
+  }
+  return applicant.explicitIds.has(Number(applicationId));
+}
+
+function selectedApplicantCount(matchingTotal) {
+  const applicant = state.applicants;
+  if (applicant.allMatching) {
+    return Math.max(0, matchingTotal - applicant.excludedIds.size);
+  }
+  return applicant.explicitIds.size;
+}
+
 function showToast(message, type = "success") {
   const toast = document.createElement("div");
   toast.className = `toast toast-${type}`;
@@ -126,9 +218,16 @@ function showPageError(error) {
 
 function queryString(values) {
   const params = new URLSearchParams();
-  Object.entries(values).forEach(([key, value]) => {
+  const append = (key, value) => {
     if (value !== "" && value !== null && value !== undefined && value !== false) {
-      params.set(key, String(value));
+      params.append(key, String(value));
+    }
+  };
+  Object.entries(values).forEach(([key, value]) => {
+    if (Array.isArray(value)) {
+      value.forEach((item) => append(key, item));
+    } else {
+      append(key, value);
     }
   });
   const query = params.toString();
@@ -201,6 +300,7 @@ function pageNav() {
 }
 
 function renderShell(title, content) {
+  closeModal();
   app.innerHTML = `<div class="app-shell">
     <aside class="sidebar" id="sidebar">
       <a class="brand" href="#/overview" aria-label="FlowWise home">
@@ -231,6 +331,9 @@ function renderShell(title, content) {
     </div>
     <dialog id="modal" class="modal"></dialog>
   </div>`;
+  document.querySelector("#modal")?.addEventListener("cancel", () => {
+    modalGeneration += 1;
+  });
 }
 
 function loadingSkeleton() {
@@ -248,10 +351,27 @@ function pageHeading(eyebrow, title, description, actions = "") {
   </div>`;
 }
 
-function openModal(title, content, wide = false) {
-  const modal = document.querySelector("#modal");
+function openModal(
+  title,
+  content,
+  wide = false,
+  modalClass = "",
+  requestGeneration = null,
+) {
+  if (requestGeneration !== null) {
+    if (requestGeneration !== modalGeneration) return;
+  } else {
+    modalGeneration += 1;
+  }
+
+  const [modal, ...duplicates] = document.querySelectorAll("dialog#modal");
   if (!modal) return;
-  modal.className = `modal ${wide ? "modal-wide" : ""}`;
+  duplicates.forEach((duplicate) => {
+    if (duplicate.open) duplicate.close();
+    duplicate.remove();
+  });
+  if (modal.open) modal.close();
+  modal.className = `modal ${wide ? "modal-wide" : ""} ${modalClass}`.trim();
   modal.innerHTML = `<div class="modal-header"><div><span class="eyebrow">FLOWWISE HR</span><h2>${escapeHtml(title)}</h2></div>
     <button class="icon-button" data-action="close-modal" aria-label="Close dialog">×</button></div>
     <div class="modal-body">${content}</div>`;
@@ -259,8 +379,11 @@ function openModal(title, content, wide = false) {
 }
 
 function closeModal() {
-  const modal = document.querySelector("#modal");
-  if (modal?.open) modal.close();
+  modalGeneration += 1;
+  document.querySelectorAll("dialog#modal").forEach((modal, index) => {
+    if (modal.open) modal.close();
+    if (index > 0) modal.remove();
+  });
 }
 
 function addPostingSkill(input, kind, value = input.value) {
@@ -615,16 +738,99 @@ async function renderApplicants() {
     const listPath = admin
       ? `/api/v1/hr/admin/postings/${selectedJob.id}/applicants`
       : `/api/v1/hr/postings/${selectedJob.id}/applicants`;
-    const page = await fetchPage(listPath, { status: state.applicants.status }, state.applicants.offset);
-    const rows = page.items.length ? page.items.map((item) => `<tr>
-      <td><div class="person-cell"><span class="avatar avatar-blue">${escapeHtml((item.candidate.full_name || "?").charAt(0).toUpperCase())}</span><span><strong>${escapeHtml(item.candidate.full_name)}</strong><small>${escapeHtml(item.candidate.email)}</small></span></div></td>
-      <td>${statusBadge(item.status)}</td><td>${dateLabel(item.applied_at)}</td><td>#${item.cv_file_id}</td>
-      <td><button class="button button-small button-secondary" data-action="view-applicant" data-id="${item.application_id}">View details</button></td></tr>`).join("") : tableEmpty(5, "No applicants for this posting", "Applications will appear here when candidates apply.");
+    const optionsPath = admin
+      ? `/api/v1/hr/admin/postings/${selectedJob.id}/applicant-filter-options`
+      : `/api/v1/hr/postings/${selectedJob.id}/applicant-filter-options`;
+    const [page, options] = await Promise.all([
+      fetchPage(listPath, {
+        status: state.applicants.status,
+        min_score: state.applicants.minScore,
+        max_score: state.applicants.maxScore,
+        recommendation: state.applicants.recommendation,
+        experience_level: state.applicants.experienceLevel,
+        skills: state.applicants.skills,
+        education_degree: state.applicants.educationDegree,
+        education_field: state.applicants.educationField,
+        sort: state.applicants.sort,
+      }, state.applicants.offset),
+      api.get(optionsPath),
+    ]);
+
+    const signature = applicantFilterSignature(selectedJob.id);
+    if (state.applicants.allMatching && state.applicants.filterSignature !== signature) {
+      clearApplicantSelection();
+    }
+
+    const skillOptions = (options.skills || []).map((skill) =>
+      `<label class="check-filter"><input type="checkbox" name="applicant-skills" value="${escapeHtml(skill)}" ${state.applicants.skills.includes(skill) ? "checked" : ""}> ${escapeHtml(skill)}</label>`
+    ).join("");
+    const experienceOptions = ["Entry Level", "Mid Level", "Senior Level", "Director Level", "Executive Level"];
+    const degreeOptions = options.education_degrees || [];
+    const fieldOptions = options.education_fields || [];
+    const recommendationLabels = {
+      strong_match: "Strong Match",
+      potential_match: "Potential Match",
+      weak_match: "Weak Match",
+    };
+
+    const rows = page.items.length ? page.items.map((item) => {
+      const id = item.application_id;
+      const candidate = item.candidate || {};
+      const candidateName = candidate.full_name || "Candidate information unavailable";
+      const candidateEmail = candidate.email || "Not provided";
+      const selected = applicantIsSelected(id, Number(page.total) || 0);
+      const scoreNumber = item.ats_score === null
+        || item.ats_score === undefined
+        || item.ats_score === ""
+        ? null
+        : Number(item.ats_score);
+      const score = scoreNumber === null
+        ? `<span class="ats-pending">Pending</span>`
+        : Number.isFinite(scoreNumber)
+          ? `<strong class="ats-score ${finalScoreColorClass(scoreNumber)}">${escapeHtml(scoreNumber.toFixed(1))}</strong>`
+          : `<span class="ats-pending">Unavailable</span>`;
+      return `<tr class="${selected ? "selected-row" : ""}">
+      <td><input type="checkbox" class="applicant-checkbox" data-action="toggle-applicant" data-id="${id}" ${selected ? "checked" : ""} aria-label="Select applicant ${escapeHtml(candidateName)}"></td>
+      <td><div class="person-cell"><span class="avatar avatar-blue">${escapeHtml(candidateName.charAt(0).toUpperCase())}</span><span><strong>${escapeHtml(candidateName)}</strong><small>${escapeHtml(candidateEmail)}</small></span></div></td>
+      <td>${score}</td>
+      <td>${item.ats_recommendation ? escapeHtml(recommendationLabels[item.ats_recommendation] || item.ats_recommendation) : "—"}</td>
+      <td>${statusBadge(item.status)}</td><td>${dateLabel(item.applied_at)}</td>
+      <td><button class="button button-small button-secondary" data-action="view-applicant" data-id="${id}">View details</button></td></tr>`;
+    }).join("") : tableEmpty(7, "No applicants match", "Try changing the filters or clear all filters.", `<button class="button button-secondary button-small" data-action="clear-applicant-filters">Clear all filters</button>`);
+
+    const selectedCount = selectedApplicantCount(Number(page.total) || 0);
+    const sortLabel = state.applicants.sort;
     list = `<section class="panel table-panel">
       <div class="panel-heading"><div><h2>${escapeHtml(selectedJob.title)}</h2><p>${escapeHtml(titleNames.get(selectedJob.job_title_id) || "Job posting")} · ${Number(selectedJob.applicants_count) || 0} applicants total</p></div>${statusBadge(selectedJob.status)}</div>
-      <div class="filter-bar"><select id="applicant-status-filter" class="select-control" aria-label="Filter by application status"><option value="">All applicant statuses</option>${optionList(APPLICATION_STATUSES, state.applicants.status, humanize, false)}</select>
-        <button class="button button-secondary button-small" data-action="filter-applicants">Apply filter</button></div>
-      <div class="table-scroll"><table><thead><tr><th>CANDIDATE</th><th>STATUS</th><th>APPLIED</th><th>CV FILE ID</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="applicant-toolbar">
+        <div class="filter-bar applicant-filter-bar">
+          <select id="applicant-sort" class="select-control" aria-label="Sort applicants">
+            <option value="ats_desc" ${sortLabel === "ats_desc" ? "selected" : ""}>ATS score: highest first</option>
+            <option value="ats_asc" ${sortLabel === "ats_asc" ? "selected" : ""}>ATS score: lowest first</option>
+            <option value="applied_desc" ${sortLabel === "applied_desc" ? "selected" : ""}>Applied: newest first</option>
+            <option value="applied_asc" ${sortLabel === "applied_asc" ? "selected" : ""}>Applied: oldest first</option>
+          </select>
+          <select id="applicant-status-filter" class="select-control" aria-label="Filter by application status"><option value="">All applicant statuses</option>${optionList(APPLICATION_STATUSES, state.applicants.status, humanize, false)}</select>
+          <select id="applicant-recommendation-filter" class="select-control" aria-label="Filter by LLM recommendation"><option value="">All recommendations</option>${optionList(["strong_match", "potential_match", "weak_match"], state.applicants.recommendation, (value) => recommendationLabels[value], false)}</select>
+          <select id="applicant-experience-filter" class="select-control" aria-label="Filter by experience level"><option value="">All experience levels</option>${optionList(experienceOptions, state.applicants.experienceLevel, (value) => value, false)}</select>
+          <input id="applicant-min-score" class="select-control applicant-score-input" type="number" min="0" max="100" step="any" value="${escapeHtml(state.applicants.minScore)}" placeholder="Min score" aria-label="Minimum ATS score">
+          <input id="applicant-max-score" class="select-control applicant-score-input" type="number" min="0" max="100" step="any" value="${escapeHtml(state.applicants.maxScore)}" placeholder="Max score" aria-label="Maximum ATS score">
+          <select id="applicant-degree-filter" class="select-control" aria-label="Filter by education degree"><option value="">All degrees</option>${optionList(degreeOptions, state.applicants.educationDegree, (value) => value, false)}</select>
+          <select id="applicant-field-filter" class="select-control" aria-label="Filter by education field"><option value="">All fields of study</option>${optionList(fieldOptions, state.applicants.educationField, (value) => value, false)}</select>
+        </div>
+        ${skillOptions ? `<div class="applicant-skills-filter"><span>Skills (OR)</span>${skillOptions}</div>` : ""}
+        <div class="applicant-selection-bar">
+          <span><strong>${selectedCount}</strong> selected</span>
+          <button class="button button-secondary button-small" data-action="select-all-applicants">Select all matching candidates</button>
+          <button class="button button-secondary button-small" data-action="deselect-all-applicants">Deselect all</button>
+          <span class="matching-count">${Number(page.total) || 0} matching applicants</span>
+          <div class="applicant-filter-actions">
+            <button class="button button-primary button-small" data-action="filter-applicants">Apply filters</button>
+            <button class="button button-secondary button-small" data-action="clear-applicant-filters">Clear all</button>
+          </div>
+        </div>
+      </div>
+      <div class="table-scroll"><table><thead><tr><th><span class="selection-column">SELECT</span></th><th>CANDIDATE</th><th>ATS SCORE</th><th>LLM RECOMMENDATION</th><th>STATUS</th><th>APPLIED</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
       ${pageControls(page, "applicants")}
     </section>`;
   }
@@ -774,10 +980,12 @@ function openDeletePostingConfirmation(jobId, jobTitle) {
 }
 
 async function openApplicantDetails(applicationId) {
+  const requestGeneration = ++modalGeneration;
   const path = state.user.role === "admin"
     ? `/api/v1/hr/admin/applicants/${applicationId}`
     : `/api/v1/hr/applicants/${applicationId}`;
   const item = await api.get(path);
+  if (requestGeneration !== modalGeneration) return;
   const allowed = Array.isArray(item.allowed_next_statuses) ? item.allowed_next_statuses : [];
   const timeline = APPLICATION_STATUSES.map((status) => {
     const currentIndex = APPLICATION_STATUSES.indexOf(item.status);
@@ -787,12 +995,6 @@ async function openApplicantDetails(applicationId) {
       : statusIndex >= 0 && currentIndex >= statusIndex && item.status !== "rejected";
     return `<div class="pipeline-step ${reached ? "reached" : ""} ${item.status === status ? "current" : ""}"><span></span><small>${escapeHtml(humanize(status))}</small></div>`;
   }).join("");
-  let parsed = "No parsed CV information is available.";
-  if (item.cv_parsed_data !== null && item.cv_parsed_data !== undefined) {
-    parsed = typeof item.cv_parsed_data === "string"
-      ? escapeHtml(item.cv_parsed_data)
-      : `<pre>${escapeHtml(JSON.stringify(item.cv_parsed_data, null, 2))}</pre>`;
-  }
   const snapshot = item.candidate_snapshot;
   const snapshotAvailable = item.snapshot_status === "available" && snapshot !== null && snapshot !== undefined;
   const snapshotName = snapshotAvailable ? snapshot.full_name : null;
@@ -810,13 +1012,53 @@ async function openApplicantDetails(applicationId) {
         .join(" · ")
     : "";
   const atsScore = item.ats_score === null || item.ats_score === undefined
-    ? "ATS Not Performed"
-    : String(item.ats_score);
+    ? null
+    : item.ats_score;
+  const scoreNumber = atsScore === null || atsScore === ""
+    ? null
+    : Number(atsScore);
+  const scoreColorClass = finalScoreColorClass(atsScore);
+  const recommendationLabels = {
+    strong_match: "Strong Match",
+    potential_match: "Potential Match",
+    weak_match: "Weak Match",
+  };
+  const atsStatus = item.ats_evaluation_status;
+  let atsReport;
+  if (atsStatus === "pending") {
+    atsReport = `<div class="ats-evaluation-state"><span class="eyebrow">ATS EVALUATION</span><h3>ATS Evaluation Pending</h3></div>`;
+  } else if (atsStatus === "unavailable") {
+    atsReport = `<div class="ats-evaluation-state"><span class="eyebrow">ATS EVALUATION</span><h3>ATS Evaluation Unavailable</h3></div>`;
+  } else {
+    const summaryText = (value) => value && String(value).trim()
+      ? escapeHtml(value)
+      : "Not provided";
+    const listText = (values) => Array.isArray(values) && values.length
+      ? `<ul>${values.map((value) => `<li>${escapeHtml(value)}</li>`).join("")}</ul>`
+      : "No items provided.";
+    atsReport = `<section class="ats-evaluation-report">
+      <div class="ats-evaluation-head">
+        <div><span class="eyebrow">ATS EVALUATION</span><h3>Candidate evaluation</h3></div>
+        <div class="ats-final-score"><span>Final ATS Score</span><strong class="ats-final-score-value ${scoreColorClass}">${scoreNumber === null || !Number.isFinite(scoreNumber) ? "Not available" : escapeHtml(scoreNumber.toFixed(1))}</strong></div>
+      </div>
+      <div class="ats-recommendation"><span>LLM Recommendation</span><strong>${escapeHtml(recommendationLabels[item.llm_recommendation] || "Not provided")}</strong></div>
+      <div class="ats-assessments">
+        <article><h4>Requirements Assessment Summary</h4><p>${summaryText(item.requirements_assessment_summary)}</p></article>
+        <article><h4>Responsibilities Assessment Summary</h4><p>${summaryText(item.responsibilities_assessment_summary)}</p></article>
+        <article><h4>Job Description Assessment Summary</h4><p>${summaryText(item.job_description_assessment_summary)}</p></article>
+      </div>
+      <div class="ats-strengths-weaknesses">
+        <article><h4 class="strengths-title">Strengths</h4>${listText(item.llm_strengths)}</article>
+        <article><h4 class="weaknesses-title">Weaknesses</h4>${listText(item.llm_weaknesses)}</article>
+      </div>
+    </section>`;
+  }
   openModal("Applicant details", `<div class="applicant-profile">
       <span class="avatar avatar-large avatar-purple">${escapeHtml((snapshotName || "?").charAt(0).toUpperCase())}</span>
       <div><span class="eyebrow">APPLICATION #${item.application_id} · JOB #${item.job_id}</span><h3>${snapshotAvailable ? escapeHtml(snapshotName) : "Historical candidate details unavailable"}</h3><p>${escapeHtml(item.job_title)}</p></div>${statusBadge(item.status)}
     </div>
     ${snapshotNotice}
+    ${atsReport}
     <div class="pipeline-wrap"><div class="section-label">APPLICATION PIPELINE</div><div class="pipeline">${timeline}</div></div>
     <div class="detail-grid applicant-detail-grid"><div><dt>Submitted name</dt><dd>${snapshotAvailable ? escapeHtml(snapshotName) : "Not available for legacy application"}</dd></div>
       <div><dt>Submitted email</dt><dd>${snapshotAvailable ? `<a href="mailto:${escapeHtml(snapshotEmail)}">${escapeHtml(snapshotEmail)}</a>` : "Not available for legacy application"}</dd></div>
@@ -833,14 +1075,15 @@ async function openApplicantDetails(applicationId) {
       <div><dt>Portfolio</dt><dd>${snapshotAvailable ? (portfolio.length
         ? `<ul>${portfolio.map((link) => `<li>${escapeHtml(link)}</li>`).join("")}</ul>`
         : "—") : "Not available for legacy application"}</dd></div>
-      <div><dt>ATS score</dt><dd>${escapeHtml(atsScore)}</dd></div>
       <div class="detail-span"><dt>Professional summary</dt><dd>${snapshotAvailable ? escapeHtml(snapshot.summary || "—") : "Not available for legacy application"}</dd></div>
       <div><dt>Applied</dt><dd>${dateLabel(item.applied_at)}</dd></div>
-      <div><dt>CV parsing</dt><dd>${statusBadge(item.cv_parsing_status || "not_available")}</dd></div>
-      <div class="detail-span"><dt>Parsed CV information</dt><dd class="parsed-data">${parsed}</dd></div>
     </div>
     <div class="notice notice-info">The API does not provide a CV download endpoint. The server file path is not exposed here.</div>
-    ${allowed.length ? `<form data-form="applicant-status:${item.application_id}" class="status-update-form"><label class="field"><span>Move to an allowed status</span><select name="status" required>${optionList(allowed, "", humanize, true)}</select></label><button class="button button-primary" type="submit">Update status</button></form>` : `<div class="notice notice-info">This application is in a final status and has no available transitions.</div>`}`);
+    ${allowed.length ? `<form data-form="applicant-status:${item.application_id}" class="status-update-form"><label class="field"><span>Move to an allowed status</span><select name="status" required>${optionList(allowed, "", humanize, true)}</select></label><button class="button button-primary" type="submit">Update status</button></form>` : `<div class="notice notice-info">This application is in a final status and has no available transitions.</div>`}`,
+    true,
+    "applicant-details-modal",
+    requestGeneration,
+  );
 }
 
 function openMemberStatusAction(action, memberId) {
@@ -1062,7 +1305,47 @@ async function handleClick(event) {
         await render();
         break;
       case "filter-applicants":
-        state.applicants.status = document.querySelector("#applicant-status-filter")?.value || "";
+        {
+          const minScore = inactiveApplicantFilter(document.querySelector("#applicant-min-score")?.value);
+          const maxScore = inactiveApplicantFilter(document.querySelector("#applicant-max-score")?.value);
+          const minValue = minScore === "" ? null : Number(minScore);
+          const maxValue = maxScore === "" ? null : Number(maxScore);
+          if (
+            (minValue !== null && (!Number.isFinite(minValue) || minValue < 0 || minValue > 100))
+            || (maxValue !== null && (!Number.isFinite(maxValue) || maxValue < 0 || maxValue > 100))
+            || (minValue !== null && maxValue !== null && minValue > maxValue)
+          ) {
+            showToast("Enter a valid ATS score range from 0 to 100.", "error");
+            break;
+          }
+          const nextStatus = inactiveApplicantFilter(document.querySelector("#applicant-status-filter")?.value);
+          const nextRecommendation = inactiveApplicantFilter(document.querySelector("#applicant-recommendation-filter")?.value);
+          const nextExperience = inactiveApplicantFilter(document.querySelector("#applicant-experience-filter")?.value);
+          const nextDegree = inactiveApplicantFilter(document.querySelector("#applicant-degree-filter")?.value);
+          const nextField = inactiveApplicantFilter(document.querySelector("#applicant-field-filter")?.value);
+          const nextSkills = Array.from(
+            document.querySelectorAll('input[name="applicant-skills"]:checked')
+          ).map((input) => inactiveApplicantFilter(input.value)).filter(Boolean);
+          const membershipChanged =
+            minScore !== state.applicants.minScore
+            || maxScore !== state.applicants.maxScore
+            || nextStatus !== state.applicants.status
+            || nextRecommendation !== state.applicants.recommendation
+            || nextExperience !== state.applicants.experienceLevel
+            || nextDegree !== state.applicants.educationDegree
+            || nextField !== state.applicants.educationField
+            || JSON.stringify([...nextSkills].sort()) !== JSON.stringify([...state.applicants.skills].sort());
+          if (membershipChanged) clearApplicantSelection();
+          state.applicants.status = nextStatus;
+          state.applicants.minScore = minScore;
+          state.applicants.maxScore = maxScore;
+          state.applicants.recommendation = nextRecommendation;
+          state.applicants.experienceLevel = nextExperience;
+          state.applicants.educationDegree = nextDegree;
+          state.applicants.educationField = nextField;
+          state.applicants.skills = nextSkills;
+          state.applicants.sort = document.querySelector("#applicant-sort")?.value || "ats_desc";
+        }
         state.applicants.offset = 0;
         await render();
         break;
@@ -1134,8 +1417,7 @@ async function handleClick(event) {
         await copyApplicationLink(button.dataset.id);
         break;
       case "view-job-applicants":
-        state.applicants.jobId = button.dataset.id;
-        state.applicants.offset = 0;
+        resetApplicantFilters(button.dataset.id);
         closeModal();
         navigate("applicants");
         break;
@@ -1159,6 +1441,41 @@ async function handleClick(event) {
         break;
       case "view-applicant":
         await openApplicantDetails(button.dataset.id);
+        break;
+      case "toggle-applicant": {
+        const id = Number(button.dataset.id);
+        if (!Number.isInteger(id)) break;
+        if (state.applicants.allMatching) {
+          if (button.checked) state.applicants.excludedIds.delete(id);
+          else state.applicants.excludedIds.add(id);
+        } else if (button.checked) {
+          state.applicants.explicitIds.add(id);
+        } else {
+          state.applicants.explicitIds.delete(id);
+        }
+        await render();
+        break;
+      }
+      case "select-all-applicants": {
+        const signature = applicantFilterSignature(state.applicants.jobId);
+        if (
+          state.applicants.allMatching
+          && state.applicants.filterSignature === signature
+        ) break;
+        state.applicants.allMatching = true;
+        state.applicants.filterSignature = signature;
+        state.applicants.explicitIds.clear();
+        state.applicants.excludedIds.clear();
+        await render();
+        break;
+      }
+      case "deselect-all-applicants":
+        clearApplicantSelection();
+        await render();
+        break;
+      case "clear-applicant-filters":
+        resetApplicantFilters();
+        await render();
         break;
       default:
         break;
@@ -1232,9 +1549,30 @@ document.addEventListener("submit", (event) => {
 });
 
 document.addEventListener("change", (event) => {
+  if (event.target.matches(".applicant-checkbox")) {
+    const id = Number(event.target.dataset.id);
+    if (!Number.isInteger(id)) return;
+    if (state.applicants.allMatching) {
+      if (event.target.checked) {
+        state.applicants.excludedIds.delete(id);
+      } else {
+        state.applicants.excludedIds.add(id);
+      }
+    } else if (event.target.checked) {
+      state.applicants.explicitIds.add(id);
+    } else {
+      state.applicants.explicitIds.delete(id);
+    }
+    render();
+    return;
+  }
   if (event.target.id === "applicant-job-filter") {
-    state.applicants.jobId = event.target.value;
-    state.applicants.status = "";
+    resetApplicantFilters(event.target.value);
+    render();
+    return;
+  }
+  if (event.target.id === "applicant-sort") {
+    state.applicants.sort = event.target.value || "ats_desc";
     state.applicants.offset = 0;
     render();
   }
