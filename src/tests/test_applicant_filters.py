@@ -8,8 +8,8 @@ from sqlalchemy.dialects import postgresql
 from models.enums import ApplicationStatus
 from repositories.applicant_repository import ApplicantRepository
 from helpers.applicant_filters import normalize_applicant_filters
-from routes.hr_admin_router import admin_list_applicants
-from routes.hr_member_router import list_applicants as member_list_applicants
+from routes.application_router import admin_list_applications
+from routes.application_router import list_applications as member_list_applications
 
 
 class QueryResult:
@@ -49,7 +49,7 @@ class RecordingSession:
 
 
 class ApplicantFilterTests(unittest.IsolatedAsyncioTestCase):
-    async def test_skill_filter_options_come_from_posting_requirements(self):
+    async def test_skill_filter_options_come_from_job_requirements(self):
         session = FilterOptionsSession([
             [{
                 "experience_level": "Mid Level",
@@ -137,9 +137,9 @@ class ApplicantFilterTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_admin_route_normalizes_all_filters_before_dispatch(self):
         session = object()
-        with patch("routes.hr_admin_router.HRReviewReader") as reader:
+        with patch("routes.application_router.HRReviewReader") as reader:
             reader.return_value.list_applicants = AsyncMock(return_value="page")
-            result = await admin_list_applicants(
+            result = await admin_list_applications(
                 job_id=17,
                 current=SimpleNamespace(company_id=9),
                 session=session,
@@ -175,9 +175,9 @@ class ApplicantFilterTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_member_route_passes_single_active_filter(self):
         session = object()
-        with patch("routes.hr_member_router.HRMemberController") as controller:
+        with patch("routes.application_router.HRMemberController") as controller:
             controller.return_value.list_applicants = AsyncMock(return_value="page")
-            result = await member_list_applicants(
+            result = await member_list_applications(
                 job_id=17,
                 current=SimpleNamespace(company_id=9),
                 session=session,
@@ -213,7 +213,7 @@ class ApplicantFilterTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unfiltered_query_uses_only_job_membership_condition(self):
         session = RecordingSession()
-        await ApplicantRepository(session).list_for_posting(
+        await ApplicantRepository(session).list_for_job(
             job_id=17,
             status=" All ",
             min_score="",
@@ -233,7 +233,7 @@ class ApplicantFilterTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_combined_filters_share_and_skills_use_or(self):
         session = RecordingSession()
-        await ApplicantRepository(session).list_for_posting(
+        await ApplicantRepository(session).list_for_job(
             job_id=17,
             status=ApplicationStatus.RECEIVED,
             min_score=20,

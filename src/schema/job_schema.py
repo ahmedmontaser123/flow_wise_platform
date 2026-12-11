@@ -1,61 +1,55 @@
 from datetime import datetime
-from typing import Any , Optional
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from models.enums import EmployType, ExperienceLevel, JobStatus
-from .application_schema import ApplicationResponse
+from .job_requirement_schema import JobRequirementSchema
+
+SkillEntry = tuple[str, bool]
 
 
 class JobCreateRequest(BaseModel):
-    title: str = Field(..., min_length=1, max_length=255)
-    description: str = Field(..., min_length=1)
-    location: str | None = Field(None, min_length=1, max_length=255)
+    """Creates a job as DRAFT. Call /open to publish it.
+
+    ``title`` is optional: if empty, the job title's name is used.
+    """
+
+    job_title_id: int
+    title: str | None = Field(default=None, min_length=2, max_length=255)
+    description: str = Field(..., min_length=10)
+    location: str | None = Field(default=None, max_length=255)
     employment_type: EmployType
     experience_level: ExperienceLevel | None = None
-    status: JobStatus = JobStatus.DRAFT
-    created_by: int = Field(..., gt=0)
-    # الحقول الجديدة تمت إضافتها هنا بالترتيب المطلوب
-    schema_definition: dict[str, Any] = Field(..., description="JSONB structure for requirements and LLM parsing")
-    weight: float = Field(default=1.0) # التعديل الأول: int إلى float
+    weight: float = Field(default=1.0, gt=0)
+    schema_definition: JobRequirementSchema = Field(default_factory=JobRequirementSchema)
 
 
 class JobUpdateRequest(BaseModel):
-    title: str | None = Field(None, min_length=1, max_length=255)
-    description: str | None = Field(None, min_length=1)
-    location: str | None = Field(None, min_length=1, max_length=255)
+    job_title_id: int | None = None
+    title: str | None = Field(default=None, min_length=2, max_length=255)
+    description: str | None = Field(default=None, min_length=10)
+    location: str | None = Field(default=None, max_length=255)
     employment_type: EmployType | None = None
     experience_level: ExperienceLevel | None = None
-    status: JobStatus | None = None
-    # إضافة الحقول الجديدة للتحديث
-    schema_definition: dict[str, Any] | None = None
-    weight: float | None = Field(None) # التعديل الثاني: int إلى float
+    weight: float | None = Field(default=None, gt=0)
+    schema_definition: JobRequirementSchema | None = None
 
     @model_validator(mode="after")
-    def validate_non_nullable_fields(self):
-        non_nullable_fields = (
-            "title",
-            "description",
-            "employment_type",
-            "status",
-            "schema_definition",  # تمت الإضافة لمنع إرسال قيمة null
-            "weight",             # (تبقى كما هي لأنها مجرد نص للتحقق)
-        )
-
-        for field_name in non_nullable_fields:
-            if (
-                field_name in self.model_fields_set
-                and getattr(self, field_name) is None
-            ):
-                raise ValueError(f"{field_name} cannot be null.")
-
+    def validate_explicit_nulls(self):
+        fields_set = self.model_fields_set
+        if "weight" in fields_set and self.weight is None:
+            raise ValueError("weight cannot be null")
+        if "schema_definition" in fields_set and self.schema_definition is None:
+            raise ValueError("schema_definition cannot be null")
         return self
 
 
-class JobResponse(BaseModel):
+class JobOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    job_title_id: int | None
     title: str
     description: str
     location: str | None
@@ -63,11 +57,8 @@ class JobResponse(BaseModel):
     experience_level: ExperienceLevel | None
     status: JobStatus
     created_by: int
-    schema_definition: dict[str, Any]
-    weight: float 
-    company_name: Optional[str] = None
     created_at: datetime
     updated_at: datetime
-
-class JobWithApplicationsResponse(JobResponse):
-    applications: list[ApplicationResponse] = []
+    applicants_count: int = 0
+    weight: float = 1.0
+    schema_definition: JobRequirementSchema = Field(default_factory=JobRequirementSchema)

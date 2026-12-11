@@ -106,7 +106,7 @@ class ATSApplicationServiceTests(unittest.TestCase):
     def test_combined_score_uses_exact_unrounded_formula(self):
         rule_score = 82.4
         llm_score = 76.25
-        expected = rule_score * 0.50 + llm_score * 0.50
+        expected = rule_score * 0.30 + llm_score * 0.70
 
         self.assertEqual(
             calculate_final_ats_score(rule_score, llm_score),

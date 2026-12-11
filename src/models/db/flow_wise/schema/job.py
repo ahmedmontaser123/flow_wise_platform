@@ -1,4 +1,4 @@
-﻿from datetime import datetime , timezone
+﻿from datetime import datetime, timezone
 
 from sqlalchemy import (
     Column,
@@ -17,6 +17,8 @@ from .base import Base
 
 
 class Job(Base):
+    """A job opening (what the UI calls a "posting") owned by an HR user."""
+
     __tablename__ = "jobs"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -64,11 +66,12 @@ class Job(Base):
         viewonly=True,
     )
     job_title = relationship("JobTitle")
-    requirements = relationship(
+    requirement = relationship(
         "JobRequirement",
         back_populates="job",
+        uselist=False,
         cascade="all, delete-orphan",
-    )  
+    )
 
     applications = relationship(
         "Application",

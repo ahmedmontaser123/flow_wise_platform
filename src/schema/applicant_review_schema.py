@@ -19,7 +19,7 @@ class CandidateBrief(BaseModel):
 
 
 class ApplicantSummaryOut(BaseModel):
-    """One row in a posting's applicant list."""
+    """One row in a job's applicant list."""
 
     application_id: int
     job_id: int

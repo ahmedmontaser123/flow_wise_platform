@@ -2,7 +2,7 @@ import unittest
 
 from pydantic import ValidationError
 
-from schema.posting_schema import JobRequirementSchema
+from schema.job_schema import JobRequirementSchema
 
 
 class JobRequirementSchemaTests(unittest.TestCase):

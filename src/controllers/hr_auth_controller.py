@@ -35,7 +35,6 @@ class HRAuthController:
         """Create a company and its HR Admin in one transaction."""
 
         # Check whether admin registration is enabled
-        print(data)
         if not self.settings.ALLOW_ADMIN_REGISTRATION:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

@@ -34,22 +34,22 @@ The page fetches the published job, uploads the PDF CV through the CV upload end
 
 - **Authentication:** `POST /api/v1/hr/auth/register-admin`, `POST /api/v1/hr/auth/login`, `GET /api/v1/hr/auth/me`, and `POST /api/v1/hr/auth/change-password`.
 - **Company:** `GET` and `PATCH /api/v1/hr/admin/company`.
-- **Team:** `POST` and `GET /api/v1/hr/admin/members`, `GET` and `PATCH /api/v1/hr/admin/members/{member_id}`, plus the approve, decline, disable, and delete member actions.
+- **Team:** `POST` and `GET /api/v1/hr/admin/members`, `GET` and `PATCH /api/v1/hr/admin/members/{member_id}`, plus the activate, disable, and delete member actions.
 - **Job titles:** `POST` and `GET /api/v1/hr/job-titles`, and `GET`, `PATCH`, and `DELETE /api/v1/hr/job-titles/{title_id}`.
-- **Postings:** `POST` and `GET /api/v1/hr/postings`, `GET` and `PATCH /api/v1/hr/postings/{job_id}`, and the `/open` and `/close` actions. Admin posting lists/details use `/api/v1/hr/admin/postings` and its read-only detail routes. The Admin's mutation calls use `/api/v1/hr/...`; the current `require_member` dependency accepts Admins as well as Members.
-- **Applicants:** list/detail reads use `/api/v1/hr/postings/{job_id}/applicants` and `/api/v1/hr/applicants/{application_id}` for Members, or the corresponding `/api/v1/hr/admin/...` oversight routes for Admins. Status changes use `PATCH /api/v1/hr/applicants/{application_id}/status` for either role because the actual authorization dependency permits both.
+- **Jobs:** `POST` and `GET /api/v1/hr/jobs`, `GET` and `PATCH /api/v1/hr/jobs/{job_id}`, and the `/open` and `/close` actions. Admin job lists/details use `/api/v1/hr/admin/jobs` and its read-only detail routes. The Admin's mutation calls use `/api/v1/hr/...`; the current `require_member` dependency accepts Admins as well as Members.
+- **Applications:** list/detail reads use `/api/v1/hr/jobs/{job_id}/applications` and `/api/v1/hr/applications/{application_id}` for Members, or the corresponding `/api/v1/hr/admin/...` oversight routes for Admins. Filter metadata uses `/api/v1/hr/applications/filter-options?job_id=...`. Status changes use `PATCH /api/v1/hr/applications/{application_id}` with a `status` body for either role because the actual authorization dependency permits both.
 
 ## Backend behavior and limitations
 
 - Authentication uses `POST /api/v1/hr/auth/register-admin` and form-encoded `POST /api/v1/hr/auth/login`. Tokens are kept in `sessionStorage` only until the API-provided expiry.
 - Company and member administration use the existing `/api/v1/hr/admin/...` endpoints.
-- Job titles, postings, and applicant status changes use `/api/v1/hr/...`; the current `require_member` dependency accepts both member and admin accounts.
+- Job titles, jobs, and applicant status changes use `/api/v1/hr/...`; the current `require_member` dependency accepts both member and admin accounts.
 - Applicant reads for Admins use the admin oversight routes. Job and applicant lists respect `items`, `total`, `limit`, and `offset`.
-- Dashboard metrics are calculated from all pages returned by the existing posting and applicant endpoints. Applicant detail calls are limited to four concurrent posting requests.
-- The legacy `/api/jobs` routes use a different job schema and are not used in the HR posting workflow.
-- `POST /api/v1/cv/upload/{job_id}` stages a public PDF CV under `src/assets/files/{job_id}/` without creating an Application. `POST /api/v1/jobs/{job_id}/apply` then receives the returned `file_id` plus the reviewed `candidate_data`, resolves the staged file, and creates the Application. The CV is uploaded when the candidate submits the form.
+- Dashboard metrics are calculated from all pages returned by the existing job and applicant endpoints. Applicant detail calls are limited to four concurrent job requests.
+- The public job feed is `GET /api/v1/jobs` (list) and `GET /api/v1/jobs/{job_id}` (detail); it is not part of the HR job workflow.
+- `POST /api/v1/cv/upload/{job_id}` stages a public PDF CV under `src/assets/files/{job_id}/` without creating an Application. `POST /api/v1/jobs/{job_id}/applications` then receives the returned `file_id` plus the reviewed `candidate_data`, resolves the staged file, and creates the Application. The CV is uploaded when the candidate submits the form.
 - The API returns a local `cv_file_path` but has no CV download endpoint; the frontend intentionally does not expose it as a link.
 - Candidate application URLs use `/apply/{job_id}`. Only published jobs can be opened or submitted.
 - HR can copy each published job's candidate application URL from the Job Postings table or posting details.
-- HR postings accept optional role requirements through the existing `JobRequirement.schema_definition` JSONB field, with matching weight stored separately. The posting form supports responsibilities, additional requirements, experience ranges, education, and required/preferred skills. These values are returned by the existing HR posting list/detail/create/update endpoints; no CV parsing or ATS matching is performed.
+- HR jobs accept optional role requirements through the existing `JobRequirement.schema_definition` JSONB field, with matching weight stored separately. The job form supports responsibilities, additional requirements, experience ranges, education, and required/preferred skills. These values are returned by the existing HR job list/detail/create/update endpoints; no CV parsing or ATS matching is performed.
 - The API does not expose dedicated analytics or activity endpoints. Dashboard data is based only on returned postings and applicant records; no synthetic activity or sample metrics are displayed.

@@ -15,7 +15,7 @@ from helpers.normalization import (
     pretty,
     spec_empty,
 )
-from models.criterion import Criterion
+from schema.criterion_schema import Criterion
 
 
 # ============================================================
@@ -196,11 +196,11 @@ def eval_single(
 
         if empty(cv_value):
             return Criterion(
-                key,
-                label,
-                required,
-                None,
-                "not provided",
+                key=key,
+                name=label,
+                required=required,
+                score=None,
+                detail="not provided",
             )
 
         try:
@@ -208,11 +208,11 @@ def eval_single(
 
         except (TypeError, ValueError):
             return Criterion(
-                key,
-                label,
-                required,
-                None,
-                f"'{cv_value}' is not a number",
+                key=key,
+                name=label,
+                required=required,
+                score=None,
+                detail=f"'{cv_value}' is not a number",
             )
 
         if lo is not None and candidate < lo:
@@ -225,29 +225,29 @@ def eval_single(
             )
 
             return Criterion(
-                key,
-                label,
-                required,
-                score,
-                f"{candidate:g} | needs at least {lo}",
+                key=key,
+                name=label,
+                required=required,
+                score=score,
+                detail=f"{candidate:g} | needs at least {lo}",
             )
 
         if hi is not None and candidate > hi:
             return Criterion(
-                key,
-                label,
-                required,
-                1.0,
-                f"{candidate:g} | above the {lo}-{hi} range",
+                key=key,
+                name=label,
+                required=required,
+                score=1.0,
+                detail=f"{candidate:g} | above the {lo}-{hi} range",
                 note="Above the requested range.",
             )
 
         return Criterion(
-            key,
-            label,
-            required,
-            1.0,
-            f"{candidate:g} | range {lo}-{hi}",
+            key=key,
+            name=label,
+            required=required,
+            score=1.0,
+            detail=f"{candidate:g} | range {lo}-{hi}",
         )
 
     # --------------------------------------------------------
@@ -264,11 +264,11 @@ def eval_single(
     )
 
     return Criterion(
-        key,
-        label,
-        required,
-        score,
-        detail,
+        key=key,
+        name=label,
+        required=required,
+        score=score,
+        detail=detail,
     )
 
 
@@ -307,11 +307,11 @@ def eval_set(
         if not have:
             results.append(
                 Criterion(
-                    key,
-                    label,
-                    required,
-                    None,
-                    f"No {key} provided",
+                    key=key,
+                    name=label,
+                    required=required,
+                    score=None,
+                    detail=f"No {key} provided",
                 )
             )
             continue
@@ -324,11 +324,11 @@ def eval_set(
 
         results.append(
             Criterion(
-                key,
-                label,
-                required,
-                float(found),
-                "found" if found else "not listed",
+                key=key,
+                name=label,
+                required=required,
+                score=float(found),
+                detail="found" if found else "not listed",
             )
         )
 
@@ -525,11 +525,11 @@ def eval_records(
 
             elif identifier_result.score == 0:
                 result = Criterion(
-                    key,
-                    sublabel,
-                    pair(value)[1],
-                    0.0,
-                    f"No entry matches '{identifier}'",
+                    key=key,
+                    name=sublabel,
+                    required=pair(value)[1],
+                    score=0.0,
+                    detail=f"No entry matches '{identifier}'",
                 )
 
             else:

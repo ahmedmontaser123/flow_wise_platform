@@ -12,4 +12,5 @@ class ResponseSignal(str,Enum):
     FILE_PARSED_SUCCESSFULLY = "file parssed successfully"
     FILE_PARSING_FAILED = "file parssing failed"
     MODEL_NOT_AVAILABLE = "model not available"
+    INVALID_FILE_ID = "invalid file id"
       

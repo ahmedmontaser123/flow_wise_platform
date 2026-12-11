@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update, delete,func
+from sqlalchemy import select,func
 from models.db.flow_wise.schema import Company
 from schema import CompanyUpdateRequest
 
@@ -17,7 +17,7 @@ class CompanyRepository:
         result = await self.session.execute(query)
         return result.scalar_one_or_none()
 
-    async def get_company_by_email(self, email:str) -> Company | None:
+    async def get_company_by_email(self, email:str) -> str | None:
         query = select(Company.email).where(Company.email == email)
         result = await self.session.execute(query)
         return result.scalar_one_or_none()
@@ -27,23 +27,22 @@ class CompanyRepository:
         result = await self.session.execute(query)
         return result.scalars().all()
 
-    async def update_company(self,company_data:Company, company_updated_data: CompanyUpdateRequest) -> Company | None:
-        company_data.company_name = company_updated_data.company_name
-        company_data.description = company_updated_data.description
-        company_data.address = company_updated_data.address
-        company_data.phone = company_updated_data.phone
+    async def update_company(self,company_data:Company, company_updated_data: CompanyUpdateRequest) -> Company:
+            updates = company_updated_data.model_dump(exclude_unset=True)
+            for field, value in updates.items():
+                setattr(company_data, field, value)
 
-        await self.session.flush()
-        await self.session.refresh(company_data)
-        return company_data
+            await self.session.flush()
+            return company_data
+
 
     async def delete_company(self, company:Company) -> bool:
         await self.session.delete(company)
-        await self.session.commit()
+        await self.session.flush()
         return True
 
 
-    async def get_company_by_name(self,name:str):
+    async def get_company_by_name(self,name:str) -> str | None:
         query = select(Company.company_name).where(
             func.lower(Company.company_name) == name.strip().lower()
             )

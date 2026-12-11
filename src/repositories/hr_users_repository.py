@@ -15,7 +15,6 @@ class HRUserRepository:
         await self.session.flush()
         return hr_user
 
-
     async def get_by_email(self, email: EmailStr) -> HRUser | None:
         query = select(HRUser).where(HRUser.email == str(email))
         result = await self.session.execute(query)
@@ -31,23 +30,10 @@ class HRUserRepository:
         result = await self.session.execute(query)
         return result.scalars().all()
 
-    async def update_hr_user(self, hr_data:HRUser,fullname:str,password:str) -> HRUser | None:
-        hr_data.full_name = fullname
-        hr_data.password = password
-
-        await self.session.commit()
-        await self.session.refresh(hr_data)
-
-        return hr_data
-
-
-
-
     async def delete_hr_user(self,hr_user:HRUser) -> bool:
         await self.session.delete(hr_user)
-        await self.session.commit()
+        await self.session.flush()
         return True
-
 
     async def update_password(self,user: HRUser,password_hash: str) -> HRUser:
         user.password = password_hash
@@ -55,10 +41,13 @@ class HRUserRepository:
 
         await self.session.flush()
         return user
-    
+
+    async def update_full_name(self,hr_user: HRUser,full_name: str) -> HRUser:
+        hr_user.full_name = full_name
+        await self.session.flush()
+        return hr_user
 
     async def get_member(self, company_id: int, member_id: int) -> HRUser | None:
-            """A MEMBER of this company. Admins and other companies' users -> None."""
             query = select(HRUser).where(
                 HRUser.id == member_id,
                 HRUser.company_id == company_id,
@@ -66,8 +55,6 @@ class HRUserRepository:
             )
             result = await self.session.execute(query)
             return result.scalar_one_or_none()
-
-
 
     async def list_members(
             self,
@@ -99,3 +86,4 @@ class HRUserRepository:
             )
             return list(result.scalars().all()), int(total or 0)
     
+

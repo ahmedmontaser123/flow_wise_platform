@@ -424,7 +424,7 @@ async function loadJob() {
   }
 
   try {
-    const job = await api.get(`/api/jobs/public/${encodeURIComponent(jobId)}`, { auth: false });
+    const job = await api.get(`/api/v1/jobs/${encodeURIComponent(jobId)}`, { auth: false });
     renderJob(job);
     renderApplicationForm();
   } catch (error) {
@@ -537,7 +537,7 @@ applicationForm.addEventListener("submit", async (event) => {
     const form = new FormData();
     form.append("candidate_data", JSON.stringify(candidateDataFromForm()));
     form.append("file_id", fileId);
-    await api.post(`/api/v1/jobs/${encodeURIComponent(jobId)}/apply`, null, { form, auth: false });
+    await api.post(`/api/v1/jobs/${encodeURIComponent(jobId)}/applications`, null, { form, auth: false });
 
     uploadState.textContent = "Your CV and application were submitted successfully.";
     state.submitted = true;

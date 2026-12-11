@@ -1,10 +1,12 @@
+from __future__ import annotations
+
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from helpers.hr_utils import like_pattern
 from models.db.flow_wise.schema import Job
 from models.db.flow_wise.schema.job_title import JobTitle
-
-from helpers.hr_utils import like_pattern
+from schema.job_title_schema import JobTitleUpdateRequest
 
 
 class JobTitleRepository:
@@ -20,9 +22,10 @@ class JobTitleRepository:
     async def name_taken(
         self, company_id: int, name: str, exclude_id: int | None = None
     ) -> bool:
+        normalized = " ".join(name.split()).casefold()
         query = select(JobTitle.id).where(
             JobTitle.company_id == company_id,
-            func.lower(JobTitle.name) == name.lower(),
+            func.lower(JobTitle.name) == normalized,
         )
         if exclude_id is not None:
             query = query.where(JobTitle.id != exclude_id)
@@ -54,7 +57,7 @@ class JobTitleRepository:
         )
         return list(result.scalars().all()), int(total or 0)
 
-    async def count_postings(self, title_id: int) -> int:
+    async def count_jobs(self, title_id: int) -> int:
         total = await self.session.scalar(
             select(func.count()).select_from(Job).where(Job.job_title_id == title_id)
         )
@@ -62,6 +65,14 @@ class JobTitleRepository:
 
     async def add(self, title: JobTitle) -> JobTitle:
         self.session.add(title)
+        await self.session.flush()
+        return title
+
+    async def update(
+        self, title: JobTitle, data: JobTitleUpdateRequest
+    ) -> JobTitle:
+        for key, value in data.model_dump(exclude_unset=True).items():
+            setattr(title, key, value)
         await self.session.flush()
         return title
 

@@ -8,7 +8,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from helpers import get_settings
 from stores.LLM import LLMProviderFactory
 from routes import *
-from routes import cv_router
 from services.skills_catalog_service import SkillsCatalog
 
 logger = logging.getLogger(__name__)
@@ -83,10 +82,9 @@ app.add_middleware(
 
 # Register routers
 app.include_router(hr_auth_router)
-app.include_router(hr_admin_router)
-app.include_router(hr_member_router)
-app.include_router(candidate_apply_router)
+app.include_router(hr_router)
+app.include_router(company_router)
+app.include_router(application_router)
 app.include_router(cv_router)
-app.include_router(candidate_router)
 app.include_router(job_router)
 app.include_router(skills_router)

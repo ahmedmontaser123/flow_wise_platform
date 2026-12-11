@@ -1,7 +1,7 @@
 from typing import Any
 
 from helpers.ats_config import W_PREFERRED, W_REQUIRED
-from models.criterion import Criterion
+from schema.criterion_schema import Criterion
 
 
 # ============================================================

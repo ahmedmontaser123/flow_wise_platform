@@ -16,3 +16,4 @@ from .login_schema import Login
 from .application_schema import *
 from .response_hr_user_schmea import HRUserOut
 from .evaluation_schema import *
+from .criterion_schema import Criterion

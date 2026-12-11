@@ -17,8 +17,8 @@ from .base import Base
 class JobTitle(Base):
     """A reusable job title in a company's catalog (e.g. "Backend Engineer").
 
-    Postings (the ``jobs`` table) point to a title through ``jobs.job_title_id``.
-    A title that is still used by a posting cannot be deleted (ON DELETE RESTRICT).
+    Jobs (the ``jobs`` table) point to a title through ``jobs.job_title_id``.
+    A title that is still used by a job cannot be deleted (ON DELETE RESTRICT).
     """
 
     __tablename__ = "job_titles"

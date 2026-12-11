@@ -2,7 +2,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from models.db.flow_wise.schema import Candidate
-from schema import CandidateCreateRequest, CandidateUpdateStatus
+from schema import CandidateCreateRequest, CandidateSnapshot, CandidateUpdateStatus
 
 
 class CandidateRepository:
@@ -46,6 +46,29 @@ class CandidateRepository:
         query = select(Candidate).where(Candidate.email == email)
         result = await self.session.execute(query)
         return result.scalar_one_or_none()
+
+    async def get_or_create_from_snapshot(
+        self,
+        snapshot: CandidateSnapshot,
+    ) -> Candidate:
+        """Reuse the candidate record for this email, creating it if missing.
+
+        The submitted snapshot stays on the Application; the shared Candidate
+        row is not overwritten with the new submission's values.
+        """
+
+        candidate = await self.get_candidate_by_email(snapshot.email)
+        if candidate is not None:
+            return candidate
+
+        candidate = Candidate(
+            full_name=snapshot.full_name,
+            email=snapshot.email,
+            phone=snapshot.phone,
+        )
+        self.session.add(candidate)
+        await self.session.flush()
+        return candidate
 
     async def update_candidate_status(
         self,

@@ -88,7 +88,7 @@ class ApplicantRepository:
             "education_fields": sorted(education_fields, key=str.casefold),
         }
 
-    async def list_for_posting(
+    async def list_for_job(
         self,
         job_id: int,
         *,
@@ -200,7 +200,7 @@ class ApplicantRepository:
         return [(row[0], row[1]) for row in rows], int(total or 0)
 
     async def get(self, company_id: int, application_id: int) -> Application | None:
-        """Application only if its posting belongs to this company."""
+        """Application only if its job belongs to this company."""
         query = (
             select(Application)
             .join(Job, Application.job_id == Job.id)

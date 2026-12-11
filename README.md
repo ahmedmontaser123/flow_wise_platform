@@ -38,9 +38,8 @@ FlowWise is the backend of a recruitment platform with three actors:
 - **Candidates** browse published jobs and submit an application with a CV.
 - **HR Members** maintain a job-title catalog, create and publish postings, and
   review applicants through a hiring pipeline.
-- **HR Admins** own the company, manage HR Member accounts (create, approve,
-  decline, disable, delete) and have read-only oversight of postings and
-  applicants.
+- **HR Admins** own the company, manage HR Member accounts (create, activate,
+  disable, delete) and have read-only oversight of postings and applicants.
 
 The backend is a modular FastAPI service with routers → controllers → repositories,
 async SQLAlchemy models and versioned Alembic migrations. Authentication is
@@ -59,7 +58,7 @@ immediately.
 | HR Admin registration | Creates a company and its single HR Admin in one transaction, returns a JWT. |
 | JWT authentication | Login, `me`, password change; bcrypt hashing, 72-byte rule, dummy-hash comparison against user enumeration, `token_version` invalidation. |
 | RBAC | `ADMIN` / `MEMBER` roles, partial unique index enforcing one admin per company, router-level dependencies. |
-| HR Member lifecycle | Create (PENDING) → approve / decline / disable / delete, with guards around accounts that own postings. |
+| HR Member lifecycle | Create (PENDING) → activate / disable / delete, with guards around accounts that own postings. |
 | Company profile | Read and update name, description, address, phone, email with uniqueness checks. |
 | Job-title catalog | CRUD, case-insensitive uniqueness per company, delete blocked while used by a posting. |
 | Postings | Create as DRAFT, edit, publish, close; company-scoped listing with filters and applicant counts. |
@@ -73,12 +72,10 @@ immediately.
 
 | Feature | State |
 | --- | --- |
-| Public job listing | Endpoint exists but the status filter compares `"published"` against a column that stores `PUBLISHED`, so it always returns an empty list. |
 | Job requirements API | Model, JSONB column and repository exist; no HTTP routes. |
-| CV processing | `POST /api/v1/cv/process/{file_id}` is an empty stub. |
+| CV processing | `POST /api/v1/cv/process/{project_id}?file_id=...` extracts the staged CV text and calls the configured generation model, returning parsed JSON or an error signal. |
 | CV download | HR receives a `file_path` string but there is no authenticated endpoint to fetch the file. |
 | Semantic search / matching | pgvector is available in the database image, but no embedding column, extension setup or matching code exists. |
-| Legacy candidate API | `/api/candidates` and `/api/cv-files` are wired to a service layer that is currently missing from the working tree (see [Repository status](#repository-status)). |
 
 ---
 
@@ -149,11 +146,10 @@ project/
 │   ├── assets/                   # legacy CV storage (assets/files/{project_id}/)
 │   ├── controllers/              # business logic
 │   │   ├── Base_controller.py
+│   │   ├── application_controller.py
 │   │   ├── cv_controller.py
 │   │   ├── project_controller.py
-│   │   ├── candidate_controller.py
-│   │   ├── cv_file_controller.py
-│   │   ├── job_controller.py
+│   │   ├── process_controller.py
 │   │   ├── hr_auth_controller.py
 │   │   ├── hr_admin_controller.py
 │   │   └── hr_member_controller.py
@@ -168,7 +164,7 @@ project/
 │   ├── repositories/             # data access
 │   ├── routes/                   # API routers
 │   ├── schema/                   # Pydantic request/response models
-│   └── tests/                    # currently unversioned and out of date
+│   └── tests/                    # unit and route tests
 ├── .gitignore
 ├── LICENSE
 └── README.md
@@ -210,14 +206,14 @@ All routes require `role = admin`.
 | GET | `/members` | Paginated members; `status`, `search`, `limit`, `offset`. |
 | GET | `/members/{member_id}` | Member detail. |
 | PATCH | `/members/{member_id}` | Update name/email; sending `password` resets it and invalidates sessions. |
-| POST | `/members/{member_id}/approve` | PENDING → ACTIVE. |
-| POST | `/members/{member_id}/decline` | PENDING → DECLINED. |
+| POST | `/members/{member_id}/active` | PENDING → ACTIVE. |
 | POST | `/members/{member_id}/disable` | ACTIVE → DISABLED. |
-| DELETE | `/members/{member_id}` | Delete; refused if the member owns postings. |
-| GET | `/postings` | Read-only postings list (with applicant counts). |
-| GET | `/postings/{job_id}` | Read-only posting detail. |
-| GET | `/postings/{job_id}/applicants` | Applicant list. |
-| GET | `/applicants/{application_id}` | Applicant detail incl. parsed CV. |
+| DELETE | `/members/{member_id}` | Delete; refused if the member owns jobs. |
+| GET | `/jobs` | Read-only jobs list (with applicant counts). |
+| GET | `/jobs/{job_id}` | Read-only job detail. |
+| GET | `/jobs/{job_id}/applications` | Application list for a job. |
+| GET | `/applications/filter-options?job_id={job_id}` | Applicant filter metadata. |
+| GET | `/applications/{application_id}` | Application detail incl. parsed CV. |
 
 ### HR Member — `/api/v1/hr`
 
@@ -229,16 +225,17 @@ Requires `member` or `admin`.
 | GET | `/job-titles` | List (search, pagination). |
 | GET | `/job-titles/{title_id}` | Detail. |
 | PATCH | `/job-titles/{title_id}` | Update. |
-| DELETE | `/job-titles/{title_id}` | Delete; blocked while used by a posting. |
-| POST | `/postings` | Create a posting as DRAFT. |
-| GET | `/postings` | List; `status`, `job_title_id`, `mine`, pagination. |
-| GET | `/postings/{job_id}` | Detail. |
-| PATCH | `/postings/{job_id}` | Update; closed postings are immutable. |
-| POST | `/postings/{job_id}/open` | Publish. |
-| POST | `/postings/{job_id}/close` | Close. |
-| GET | `/postings/{job_id}/applicants` | Applicants; `status`, pagination. |
-| GET | `/applicants/{application_id}` | Applicant detail. |
-| PATCH | `/applicants/{application_id}/status` | Move forward in the pipeline or reject. |
+| DELETE | `/job-titles/{title_id}` | Delete; blocked while used by a job. |
+| POST | `/jobs` | Create a job as DRAFT. |
+| GET | `/jobs` | List; `status`, `job_title_id`, `mine`, pagination. |
+| GET | `/jobs/{job_id}` | Detail. |
+| PATCH | `/jobs/{job_id}` | Update; closed jobs are immutable. |
+| POST | `/jobs/{job_id}/open` | Publish. |
+| POST | `/jobs/{job_id}/close` | Close. |
+| GET | `/jobs/{job_id}/applications` | Applications; `status`, pagination. |
+| GET | `/applications/filter-options?job_id={job_id}` | Applicant filter metadata. |
+| GET | `/applications/{application_id}` | Application detail. |
+| PATCH | `/applications/{application_id}` | Move forward in the pipeline or reject (body: `status`). |
 
 Pipeline: `not_received → received → screened → shortlisted → interview → offer → hired`,
 with `rejected` allowed at any non-final step. `hired` and `rejected` are terminal.
@@ -247,40 +244,24 @@ with `rejected` allowed at any non-final step. `hired` and `rejected` are termin
 
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
-| POST | `/{job_id}/apply` | none | Multipart application: `candidate_data` (reviewed candidate JSON) and `file_id` (returned by `POST /api/v1/cv/upload/{job_id}`). Creates/reuses candidate by email, deduplicates CV by SHA-256, creates an application. |
+| GET | `/api/v1/jobs` | none | Published jobs; `limit`, `offset`. |
+| GET | `/api/v1/jobs/{job_id}` | none | Published job detail. |
+| POST | `/{job_id}/applications` | none | Multipart application: `candidate_data` (reviewed candidate JSON) and `file_id` (returned by `POST /api/v1/cv/upload/{job_id}`). Creates/reuses candidate by email, deduplicates CV by SHA-256, creates an application. |
 
 ### CV — `/api/v1/cv`
 
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
 | POST | `/upload/{project_id}` | none | Validate a PDF CV and store it under the project folder. The apply flow calls this with the job id and passes the returned `file_id` to the apply endpoint. |
-| POST | `/process/{file_id}` | none | **Stub** — not implemented. |
+| POST | `/process/{project_id}` | none | Extract and parse a staged CV; pass `file_id` as a query parameter. |
 
-### Candidates and CV files (legacy)
+### Jobs (consolidated)
 
-| Method | Path | Auth | Description |
-| --- | --- | --- | --- |
-| POST | `/api/candidates/` | none | Create candidate. |
-| GET | `/api/candidates/{candidate_id}` | none | Candidate by ID. |
-| GET | `/api/candidates/email/{email}` | none | Candidate by email. |
-| PATCH | `/api/candidates/{candidate_id}/status` | none | Update candidate status. |
-| DELETE | `/api/candidates/{candidate_id}` | none | Delete candidate. |
-| POST | `/api/cv-files/upload/{candidate_id}` | none | Upload a CV through the service/storage layer. |
-
-These routes are unauthenticated and currently broken. Either protect and keep
-them, or delete them in favour of the public apply flow (recommended).
-
-### Jobs (legacy) — `/api/jobs`
-
-Superseded by `/api/v1/hr/postings`. Do not build new clients against this API.
-
-| Method | Path | Auth | Description |
-| --- | --- | --- | --- |
-| POST | `/api/jobs` | HR | Create a job + first requirement. |
-| GET | `/api/jobs` | HR | List jobs — **not company-scoped**. |
-| PATCH | `/api/jobs/{job_id}/status` | HR | Update status — **no ownership check**. |
-| GET | `/api/jobs/{job_id}/with-applications` | HR | Job + applications — **no company check**. |
-| GET | `/api/jobs/public` | none | Published jobs — **currently always empty** (enum bug). |
+The old `/api/jobs` CRUD router was removed. Its functionality now lives in two
+places: company-scoped lifecycle under `/api/v1/hr/jobs` (HR Member and Admin),
+and the read-only published feed under `/api/v1/jobs` (public). There is a single
+`jobs` table and a single `JobRepository`; a job has exactly one requirement row,
+enforced by a unique index on `job_requirements.job_id`.
 
 ---
 
@@ -290,11 +271,11 @@ Superseded by `/api/v1/hr/postings`. Do not build new clients against this API.
 | --- | --- | --- | --- |
 | Browse published jobs | yes | yes | yes |
 | Apply to a job | yes | yes | yes |
-| Manage job titles / postings | no | yes | yes |
+| Manage job titles / jobs | no | yes | yes |
 | Review applicants and move pipeline | no | yes | yes |
-| Read postings / applicants (oversight) | no | yes | yes |
+| Read jobs / applicants (oversight) | no | yes | yes |
 | Manage company profile | no | no | yes |
-| Create / approve / decline / disable / delete members | no | no | yes |
+| Create / activate / disable / delete members | no | no | yes |
 | Register a new company | controlled by `ALLOW_ADMIN_REGISTRATION` | — | — |
 
 ---
@@ -445,39 +426,33 @@ Known schema gaps to fix before relying on a fresh database:
 
 ## Repository status
 
-The repository is **not runnable in its current state**:
+The backend is organized as routers → controllers → repositories:
 
-1. `src/services/` and `src/storage/` were deleted from the working tree while
-   `controllers/candidate_controller.py` and `controllers/cv_file_controller.py`
-   still import them. `uvicorn` fails at import time.
-2. Imports use two roots: top-level (`models.*`, `schema.*`) and `src.*`.
-   `src/main.py` inserts `src/` on `sys.path`, so `src.*` cannot resolve; running
-   from the repository root breaks the top-level imports instead.
-3. `src/schema/job_schema.py` imports `src.schema.application_schema`, breaking
-   the `/api/jobs` chain under the `src/` working directory.
-4. Tests in `src/tests/` are untracked and import modules that no longer exist
-   (`controllers.process_controller`, `helpers.json_utils`, `stores.LLM.*`).
-5. 91 files differ from `HEAD` only by CRLF line endings.
+- Public application submission lives in `controllers/application_controller.py`;
+  the router only parses the request, schedules ATS scoring and shapes the
+  response.
+- CV storage, hashing and path-safety helpers live in `helpers/cv_storage.py` and
+  are shared by the application and CV routers.
+- The legacy unauthenticated `/api/candidates` API and the broken candidate
+  dashboard router were removed.
 
-Until these are fixed, use the fix order in the next section.
+Install `src/requirements.txt` before running. Optional heavy dependencies
+(`spacy`, `torch`) are only needed by the ATS/parsing tests and features.
 
 ---
 
 ## Cleanup checklist
 
-### Restore (do not delete)
+### Already removed
 
-- [ ] `git checkout -- src/services src/storage` if the candidate/CV-file APIs
-      are kept. Otherwise delete `routes/candidate_route.py`,
-      `routes/cv_file_route.py`, `controllers/candidate_controller.py`,
-      `controllers/cv_file_controller.py` and the repositories/schemas that only
-      they use, together.
+- [x] Legacy unauthenticated `/api/candidates` router, plus its controller and
+      service (`routes/candidate_route.py`, `controllers/candidate_controller.py`,
+      `controllers/candidate_services.py`).
+- [x] Broken dashboard router and repository
+      (`routes/dashboard_router.py`, `repositories/dashboard_repository.py`).
 
 ### Delete — dead or broken
 
-- [ ] `src/stores/` — only stale `__pycache__` remains; the LLM sources are gone.
-- [ ] `src/tests/` — untracked and imports missing modules (or restore the LLM
-      feature on its own branch and move the tests there).
 - [ ] `src/assets/files/{project_id}/` — literal placeholder folder.
 - [ ] Every `__pycache__/` directory.
 - [ ] `uploads/cvs/*.pdf` — real candidate CVs are tracked in git. Remove them,
@@ -487,20 +462,12 @@ Until these are fixed, use the fix order in the next section.
 
 ### Delete — after consolidating on the newer stack
 
-- [ ] Legacy jobs: `routes/job_router.py`, `controllers/job_controller.py`,
-      `repositories/job_repository.py`, `schema/job_schema.py`,
-      `schema/application_schema.py`.
-- [ ] Legacy CV upload: `routes/cv_router.py`, `controllers/cv_controller.py`,
-      `controllers/project_controller.py`, `controllers/Base_controller.py`.
 - [ ] Duplicate HR repositories: `repositories/company_repository.py`,
       `repositories/hr_users_repository.py` and their schemas.
-- [ ] Unused repositories once their APIs are gone: `candidate_repository.py`,
-      `cv_file_repository.py`, `cv_parsed_repository.py`,
-      `job_requirement_repository.py` (unless the requirements API is added).
-- [ ] Unused enums: `candidate_enum.py`, `requirement_type_enum.py`,
-      `file_content_enum.py`, `response_signal.py`.
-- [ ] `repositories/__init__.py` (it re-exports a model, and eagerly imports
-      every repository).
+- [ ] `cv_parsed_repository.py` if CV parsing is moved fully onto the application
+      flow.
+- [ ] `job_requirement_repository.py` unless the requirements API is added.
+- [ ] `repositories/__init__.py` (it eagerly imports every repository).
 - [ ] Decide on `.vscode/settings.json`: it is tracked while `.vscode/` is
       gitignored.
 
@@ -510,11 +477,9 @@ Until these are fixed, use the fix order in the next section.
 - [ ] `pyproject.toml` (deps, `ruff`, `pytest` with `pythonpath = ["src"]`).
 - [ ] `uploads/`, `data/`, `*.pdf` runtime storage to `.gitignore`.
 - [ ] An app `Dockerfile` and a healthcheck on the database service.
-- [ ] A migration for `cv_files.file_hash` (and the `companies.email` unique
-      constraint).
 - [ ] `GET /health` / `GET /ready` with a database ping.
 - [ ] An authenticated, company-scoped CV download endpoint.
-- [ ] Public posting list/detail endpoints backed by `JobStatus.PUBLISHED`.
+- [x] Public job list/detail endpoints backed by `JobStatus.PUBLISHED`.
 
 ---
 
@@ -522,11 +487,11 @@ Until these are fixed, use the fix order in the next section.
 
 - [x] Foundation — schema, models, repositories, configuration.
 - [x] HR authentication and RBAC (company, admin, members).
-- [x] Job-title catalog and postings lifecycle.
+- [x] Job-title catalog and job lifecycle.
 - [x] Applicant review and hiring pipeline.
 - [x] Public application endpoint.
 - [x] CV ingestion and PDF validation.
-- [ ] Consolidate the job/posting APIs and the CV storage layer.
+- [x] Consolidate the job APIs and the CV storage layer.
 - [ ] CV text extraction and structured parsing (NuExtract / LLM providers).
 - [ ] Embeddings and semantic search with pgvector.
 - [ ] Job–candidate matching engine with weighted requirements.

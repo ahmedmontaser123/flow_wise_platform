@@ -6,13 +6,13 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import fitz
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 
 from models.db.flow_wise.schema.application import Application
 from models.db.flow_wise.schema.candidate import Candidate
 from models.db.flow_wise.schema.cv_file import CvFile
 from models.enums.job_status_enum import JobStatus
-from routes.apply_router import apply_for_job
+from routes.application_router import apply_for_job
 
 
 def candidate_payload():
@@ -109,16 +109,17 @@ class ApplyCandidateSnapshotTests(unittest.IsolatedAsyncioTestCase):
             write_staged_pdf(project_path)
             with (
                 patch(
-                    "routes.apply_router.get_settings",
+                    "controllers.application_controller.get_settings",
                     return_value=SimpleNamespace(CHUNK_SIZE=1024),
                 ),
                 patch(
-                    "routes.apply_router.ProjectController",
+                    "controllers.application_controller.ProjectController",
                     return_value=FakeProjectController(project_path),
                 ),
             ):
                 result = await apply_for_job(
                     job_id=7,
+                    background_tasks=BackgroundTasks(),
                     session=session,
                     candidate_data=json.dumps(payload),
                     file_id=file_id,
@@ -186,17 +187,18 @@ class ApplyCandidateSnapshotTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as project_path:
             with (
                 patch(
-                    "routes.apply_router.get_settings",
+                    "controllers.application_controller.get_settings",
                     return_value=SimpleNamespace(CHUNK_SIZE=1024),
                 ),
                 patch(
-                    "routes.apply_router.ProjectController",
+                    "controllers.application_controller.ProjectController",
                     return_value=FakeProjectController(project_path),
                 ),
             ):
                 with self.assertRaises(HTTPException) as raised:
                     await apply_for_job(
                         job_id=7,
+                        background_tasks=BackgroundTasks(),
                         session=session,
                         candidate_data=json.dumps(candidate_payload()),
                         file_id="../evil.pdf",
@@ -209,17 +211,18 @@ class ApplyCandidateSnapshotTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as project_path:
             with (
                 patch(
-                    "routes.apply_router.get_settings",
+                    "controllers.application_controller.get_settings",
                     return_value=SimpleNamespace(CHUNK_SIZE=1024),
                 ),
                 patch(
-                    "routes.apply_router.ProjectController",
+                    "controllers.application_controller.ProjectController",
                     return_value=FakeProjectController(project_path),
                 ),
             ):
                 with self.assertRaises(HTTPException) as raised:
                     await apply_for_job(
                         job_id=7,
+                        background_tasks=BackgroundTasks(),
                         session=session,
                         candidate_data=json.dumps(candidate_payload()),
                         file_id="missing.pdf",
@@ -238,6 +241,7 @@ class ApplyCandidateSnapshotTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as raised:
             await apply_for_job(
                 job_id=7,
+                background_tasks=BackgroundTasks(),
                 session=NoDatabaseAccess(),
                 candidate_data=json.dumps(payload),
                 file_id="staged.pdf",
@@ -258,6 +262,7 @@ class ApplyCandidateSnapshotTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as raised:
             await apply_for_job(
                 job_id=7,
+                background_tasks=BackgroundTasks(),
                 session=NoDatabaseAccess(),
                 candidate_data=json.dumps(payload),
                 file_id="staged.pdf",

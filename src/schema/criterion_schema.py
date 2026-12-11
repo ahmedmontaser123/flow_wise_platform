@@ -1,13 +1,13 @@
-from dataclasses import dataclass
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, computed_field
 
-# ============================================================
-# 4. CRITERION MODEL
-# ============================================================
 
-@dataclass
-class Criterion:
+class Criterion(BaseModel):
+    """One evaluated requirement/preference field or skill group entry."""
+
+    model_config = ConfigDict(extra="forbid")
+
     key: str
     name: str
     required: bool
@@ -16,6 +16,7 @@ class Criterion:
     note: str = ""
     match_type: str = "direct"
 
+    @computed_field
     @property
     def status(self) -> str:
         if self.score is None:

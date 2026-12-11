@@ -57,14 +57,11 @@ def prepare_job_input(application: Application) -> dict[str, Any]:
     if job is None:
         raise ATSInputError("Application job is missing")
 
-    job_requirements = list(application.job.requirements or [])
-    if len(job_requirements) > 1:
-        raise ATSInputError("Application job has multiple JobRequirement records")
-
     from services.job_requirement_service import DEFAULT_SCHEMA
 
-    if job_requirements:
-        schema = job_requirements[0].schema_definition
+    requirement = job.requirement
+    if requirement is not None and requirement.schema_definition:
+        schema = requirement.schema_definition
     else:
         schema = DEFAULT_SCHEMA.model_dump(mode="json")
 
@@ -181,7 +178,7 @@ async def _load_scoring_inputs(
             Application,
             application_id,
             options=[
-                selectinload(Application.job).selectinload(Job.requirements),
+                selectinload(Application.job).selectinload(Job.requirement),
                 selectinload(Application.cv_file),
             ],
         )
@@ -200,13 +197,13 @@ async def _load_scoring_inputs(
             if candidate_snapshot
             else None
         )
-        if (
-            application.job.requirements
-            and application.job.requirements[0].schema_definition.get(
-                "experience_level_required"
-            )
-            is True
-        ):
+        requirement = application.job.requirement
+        schema_definition = (
+            requirement.schema_definition
+            if requirement is not None and requirement.schema_definition
+            else {}
+        )
+        if schema_definition.get("experience_level_required") is True:
             job_experience = _enum_value(application.job.experience_level)
             if (
                 isinstance(candidate_experience, str)
@@ -223,11 +220,7 @@ async def _load_scoring_inputs(
                     application_id,
                 )
 
-        schema = (
-            application.job.requirements[0].schema_definition
-            if application.job.requirements
-            else {}
-        )
+        schema = schema_definition
         job_description = application.job.description
         requirements = str(schema.get("requirements", "") or "")
         responsibilities = str(schema.get("responsibilities", "") or "")

@@ -515,7 +515,7 @@ async function render() {
 async function dashboardData(force = false) {
   if (force) clearCache();
   const admin = state.user.role === "admin";
-  const postingsPath = admin ? "/api/v1/hr/admin/postings" : "/api/v1/hr/postings";
+  const postingsPath = admin ? "/api/v1/hr/admin/jobs" : "/api/v1/hr/jobs";
   const postings = await cached(`dashboard-postings-${state.user.company_id}`, () => loadAllPages(postingsPath));
   const applicantsByJob = new Map();
   let cursor = 0;
@@ -524,8 +524,8 @@ async function dashboardData(force = false) {
       const index = cursor++;
       const job = postings[index];
       const path = admin
-        ? `/api/v1/hr/admin/postings/${job.id}/applicants`
-        : `/api/v1/hr/postings/${job.id}/applicants`;
+        ? `/api/v1/hr/admin/jobs/${job.id}/applications`
+        : `/api/v1/hr/jobs/${job.id}/applications`;
       const rows = await cached(
         `dashboard-applicants-${job.id}`,
         () => loadAllPages(path),
@@ -600,7 +600,7 @@ function tableEmpty(columns, title, description, action = "") {
 
 async function renderJobs() {
   const admin = state.user.role === "admin";
-  const listPath = admin ? "/api/v1/hr/admin/postings" : "/api/v1/hr/postings";
+  const listPath = admin ? "/api/v1/hr/admin/jobs" : "/api/v1/hr/jobs";
   const jobFilters = {
     status: state.jobs.status,
     job_title_id: state.jobs.jobTitleId,
@@ -725,7 +725,7 @@ function renderSettings() {
 
 async function renderApplicants() {
   const admin = state.user.role === "admin";
-  const postingsPath = admin ? "/api/v1/hr/admin/postings" : "/api/v1/hr/postings";
+  const postingsPath = admin ? "/api/v1/hr/admin/jobs" : "/api/v1/hr/jobs";
   const [jobs, titles] = await Promise.all([
     cached(`applicant-job-list-${state.user.company_id}`, () => loadAllPages(postingsPath)),
     cached(`applicant-title-list-${state.user.company_id}`, () => loadAllPages("/api/v1/hr/job-titles")),
@@ -736,11 +736,11 @@ async function renderApplicants() {
   let list = `<div class="empty-state"><span class="empty-icon">◎</span><h3>Select a posting</h3><p>Choose a job posting above to review its applicants.</p></div>`;
   if (selectedJob) {
     const listPath = admin
-      ? `/api/v1/hr/admin/postings/${selectedJob.id}/applicants`
-      : `/api/v1/hr/postings/${selectedJob.id}/applicants`;
+      ? `/api/v1/hr/admin/jobs/${selectedJob.id}/applications`
+      : `/api/v1/hr/jobs/${selectedJob.id}/applications`;
     const optionsPath = admin
-      ? `/api/v1/hr/admin/postings/${selectedJob.id}/applicant-filter-options`
-      : `/api/v1/hr/postings/${selectedJob.id}/applicant-filter-options`;
+      ? `/api/v1/hr/admin/applications/filter-options?job_id=${selectedJob.id}`
+      : `/api/v1/hr/applications/filter-options?job_id=${selectedJob.id}`;
     const [page, options] = await Promise.all([
       fetchPage(listPath, {
         status: state.applicants.status,
@@ -884,7 +884,7 @@ async function openTitleForm(titleId = null) {
 
 async function openPostingForm(jobId = null) {
   const [job, titles] = await Promise.all([
-    jobId ? api.get(`/api/v1/hr/postings/${jobId}`) : Promise.resolve({}),
+    jobId ? api.get(`/api/v1/hr/jobs/${jobId}`) : Promise.resolve({}),
     cached(`posting-title-options-${state.user.company_id}`, () => loadAllPages("/api/v1/hr/job-titles")),
   ]);
   if (!titles.length) {
@@ -949,8 +949,8 @@ function renderMatchingRequirementDetails(job) {
 
 async function openJobDetails(jobId) {
   const detailsPath = state.user.role === "admin"
-    ? `/api/v1/hr/admin/postings/${jobId}`
-    : `/api/v1/hr/postings/${jobId}`;
+    ? `/api/v1/hr/admin/jobs/${jobId}`
+    : `/api/v1/hr/jobs/${jobId}`;
   const job = await api.get(detailsPath);
   const titles = await cached(`posting-title-options-${state.user.company_id}`, () => loadAllPages("/api/v1/hr/job-titles"));
   const titleName = titles.find((title) => title.id === job.job_title_id)?.name || "—";
@@ -982,8 +982,8 @@ function openDeletePostingConfirmation(jobId, jobTitle) {
 async function openApplicantDetails(applicationId) {
   const requestGeneration = ++modalGeneration;
   const path = state.user.role === "admin"
-    ? `/api/v1/hr/admin/applicants/${applicationId}`
-    : `/api/v1/hr/applicants/${applicationId}`;
+    ? `/api/v1/hr/admin/applications/${applicationId}`
+    : `/api/v1/hr/applications/${applicationId}`;
   const item = await api.get(path);
   if (requestGeneration !== modalGeneration) return;
   const allowed = Array.isArray(item.allowed_next_statuses) ? item.allowed_next_statuses : [];
@@ -1207,11 +1207,11 @@ async function submitForm(form) {
       const isUpdate = formType.startsWith("edit-posting:");
       const payload = buildPostingPayload(form, isUpdate);
       if (formType === "create-posting") {
-        await api.post("/api/v1/hr/postings", payload);
+        await api.post("/api/v1/hr/jobs", payload);
         showToast("Draft posting created.");
       } else {
         const id = formType.split(":")[1];
-        await api.patch(`/api/v1/hr/postings/${id}`, payload);
+        await api.patch(`/api/v1/hr/jobs/${id}`, payload);
         showToast("Posting updated.");
       }
       closeModal();
@@ -1221,7 +1221,7 @@ async function submitForm(form) {
     }
     if (formType.startsWith("applicant-status:")) {
       const id = formType.split(":")[1];
-      await api.patch(`/api/v1/hr/applicants/${id}/status`, { status: values.status });
+      await api.patch(`/api/v1/hr/applications/${id}`, { status: values.status });
       showToast("Applicant status updated.");
       clearCache();
       await openApplicantDetails(id);
@@ -1396,7 +1396,7 @@ async function handleClick(event) {
         button.textContent = "Deleting...";
         button.setAttribute("aria-busy", "true");
         try {
-          await api.delete(`/api/v1/hr/postings/${encodeURIComponent(button.dataset.id)}`);
+          await api.delete(`/api/v1/hr/jobs/${encodeURIComponent(button.dataset.id)}`);
           closeModal();
           clearCache();
           state.jobs.offset = 0;
@@ -1423,7 +1423,7 @@ async function handleClick(event) {
         break;
       case "open-posting":
         if (window.confirm("Publish this posting now?")) {
-          await api.post(`/api/v1/hr/postings/${button.dataset.id}/open`);
+          await api.post(`/api/v1/hr/jobs/${button.dataset.id}/open`);
           showToast("Posting published.");
           closeModal();
           clearCache();
@@ -1432,7 +1432,7 @@ async function handleClick(event) {
         break;
       case "close-posting":
         if (window.confirm("Close this published posting?")) {
-          await api.post(`/api/v1/hr/postings/${button.dataset.id}/close`);
+          await api.post(`/api/v1/hr/jobs/${button.dataset.id}/close`);
           showToast("Posting closed.");
           closeModal();
           clearCache();
